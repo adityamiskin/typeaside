@@ -110,12 +110,23 @@ impl AudioRecorder {
         let (device, external) = Self::devices(config)?;
         if let Some(external) = external
             && let Ok(description) = external.description()
-            && let Ok(recorder) = Self::open_device(&external, retain, sink.clone())
+            && let Ok(supported) = external.default_input_config()
+            && let Ok(recorder) = Self::open_device(&external, supported, retain, sink.clone())
         {
             eprintln!("typeaside: lid closed, using {}", description.name());
             return Ok(recorder);
         }
-        Self::open_device(&device, retain, sink)
+        Self::open_device(&device, device.default_input_config()?, retain, sink)
+    }
+
+    /// What the default output plays: WASAPI records an output device when an input stream is
+    /// opened on it.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn system_audio() -> Result<Self> {
+        let device = cpal::default_host()
+            .default_output_device()
+            .context("no output device available")?;
+        Self::open_device(&device, device.default_output_config()?, true, None)
     }
 
     fn devices(config: &AppConfig) -> Result<(cpal::Device, Option<cpal::Device>)> {
@@ -143,10 +154,10 @@ impl AudioRecorder {
 
     fn open_device(
         device: &cpal::Device,
+        supported: cpal::SupportedStreamConfig,
         retain: bool,
         sink: Option<crate::local::AudioSink>,
     ) -> Result<Self> {
-        let supported = device.default_input_config()?;
         let stream_config = supported.config();
         let realtime = Arc::new(Mutex::new(sink.map(|sink| Realtime {
             sink,
@@ -264,6 +275,28 @@ impl AudioRecorder {
 
     pub(crate) fn take_error(&self) -> Option<String> {
         self.error.lock().ok()?.take()
+    }
+
+    /// Takes the 16 kHz audio captured so far, so recordings can outlast the dictation limit.
+    pub(crate) fn drain(&self) -> Vec<f32> {
+        let Ok(mut buffer) = self.buffer.lock() else {
+            return Vec::new();
+        };
+        // Whole 10 ms blocks resample exactly, so consecutive drains join without seams.
+        let block = self.sample_rate as usize / 100;
+        let length = buffer.len() / block * block;
+        let audio = resample(&buffer[..length], self.sample_rate);
+        buffer.drain(..length);
+        audio
+    }
+
+    pub(crate) fn discard(&self) -> usize {
+        let Ok(mut buffer) = self.buffer.lock() else {
+            return 0;
+        };
+        let samples = buffer.len() * 16_000 / self.sample_rate as usize;
+        buffer.clear();
+        samples
     }
 
     pub fn limit_reached(&self) -> bool {

@@ -20,6 +20,7 @@ pub mod wispr;
 pub mod cues;
 pub mod http;
 mod media;
+mod meeting;
 pub mod pipeline;
 mod snippets;
 pub mod update;

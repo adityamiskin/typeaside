@@ -10,13 +10,13 @@ fn main() {
     }
     if matches!(
         args.first().map(String::as_str),
-        Some("dictation" | "paste-last" | "open")
+        Some("dictation" | "meeting" | "paste-last" | "open")
     ) {
         let command = args.join(" ").parse::<ui::instance::Command>();
         let result = match command {
             Ok(command) => ui::instance::send("typeaside.sock", command)
                 .map_err(|error| format!("cannot contact running TypeAside instance (is it running?): {error}")),
-            Err(_) => Err("usage: typeaside dictation start|stop|toggle|cancel | typeaside paste-last | typeaside open".into()),
+            Err(_) => Err("usage: typeaside dictation start|stop|toggle|cancel | typeaside meeting toggle|pause | typeaside paste-last | typeaside open".into()),
         };
         if let Err(error) = result {
             eprintln!("typeaside: {error}");
@@ -52,7 +52,7 @@ fn main() {
         .any(|arg| !matches!(arg.as_str(), "--demo" | "--hidden"))
     {
         eprintln!(
-            "typeaside: unknown command or option; use dictation start|stop|toggle|cancel, paste-last, open, --version, --demo, or --hidden"
+            "typeaside: unknown command or option; use dictation start|stop|toggle|cancel, meeting toggle|pause, paste-last, open, --version, --demo, or --hidden"
         );
         std::process::exit(1);
     }

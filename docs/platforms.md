@@ -102,3 +102,26 @@ It does nothing when no transcript is available. The tray also has “Paste last
 dictation”; its shortcut defaults to left Ctrl+Alt+V and can be changed or
 cleared in Settings. The latest saved transcript is available after restart;
 with history disabled, only transcripts from the current session are available.
+
+## Meeting mode
+
+Start a meeting from the tray, from **Start meeting** on Home, or with
+`typeaside meeting toggle`; the same controls stop it. **Pause** (or
+`typeaside meeting pause`) transcribes what was said so far and then discards
+audio until you resume; the transcript marks the gap and timestamps keep
+following the clock. The mic stays open while paused. A meeting records your
+mic and the computer's audio as separate tracks, so the transcript labels lines
+"You" and "Others". Linux reads the default output's monitor through `parec`
+(PipeWire and PulseAudio both provide it), and Windows records the default
+output through WASAPI loopback. macOS records the mic only for now, as does
+Linux when `parec` is missing, and the transcript then has no speaker labels.
+With speakers instead of headphones, the mic also picks up the other people.
+
+Each track is cut after a 700 ms pause, or at the quietest moment once it reaches
+30 s, and segments are transcribed while the meeting runs with the configured
+speech source, without AI editing. The transcript is rewritten after every
+segment to `Documents/TypeAside/Meetings/<date> <time>.md`, so a crash keeps
+everything transcribed so far. When the meeting stops, the remaining audio is
+transcribed and the transcript is also saved as a note tagged `#meeting`.
+Meetings stop on their own after three hours. While a meeting runs, dictation
+neither pauses media nor lowers the volume, and plays no sounds.

@@ -12,6 +12,8 @@ const ICON_RGBA: &[u8; 32 * 32 * 4] = include_bytes!("../../assets/icons/typeasi
 pub enum Action {
     Open,
     PasteAvailable,
+    /// Whether a meeting is paused, or None without one.
+    Meeting(Option<bool>),
     Command(super::instance::Command),
     Quit,
 }
