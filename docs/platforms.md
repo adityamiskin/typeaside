@@ -105,8 +105,10 @@ with history disabled, only transcripts from the current session are available.
 
 ## Meeting mode
 
-Start a meeting from the tray, from **Start meeting** on Home, or with
-`typeaside meeting toggle`; the same controls stop it. **Pause** (or
+Start a meeting with the **Meeting** shortcut (Left Ctrl+Left Alt+M by
+default), from the tray, from **Start meeting** on Home, or with
+`typeaside meeting toggle`; the same controls stop it. While it runs, a pill in
+the bottom-right corner shows the elapsed time with pause and stop. **Pause** (or
 `typeaside meeting pause`) transcribes what was said so far and then discards
 audio until you resume; the transcript marks the gap and timestamps keep
 following the clock. The mic stays open while paused. A meeting records your
