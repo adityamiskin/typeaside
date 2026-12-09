@@ -5,6 +5,7 @@ mod demo;
 mod dictionary;
 mod home;
 pub(crate) mod instance;
+mod meeting_pill;
 mod motion;
 mod notes;
 mod onboarding;
@@ -476,6 +477,7 @@ fn start_ui(
         };
         let mut surface: Option<WindowHandle<overlay::Overlay>> = None;
         let mut answer: Option<WindowHandle<overlay::AnswerCard>> = None;
+        let mut meeting_pill: Option<WindowHandle<meeting_pill::MeetingPill>> = None;
         while let Ok(event) = events.recv().await {
             cx.update(|cx| match event {
                 #[cfg(target_os = "linux")]
@@ -523,6 +525,16 @@ fn start_ui(
                     });
                     if started {
                         tick_meeting(state.clone(), cx);
+                    }
+                    if status.is_none() {
+                        if let Some(handle) = meeting_pill.take() {
+                            let _ = handle.update(cx, |_, window, _| window.remove_window());
+                        }
+                    } else if meeting_pill.is_none() {
+                        match meeting_pill::open(state.clone(), cx) {
+                            Ok(handle) => meeting_pill = Some(handle),
+                            Err(e) => eprintln!("typeaside: cannot show meeting controls: {e:#}"),
+                        }
                     }
                 }
                 Event::MeetingSaved { path, note } => {

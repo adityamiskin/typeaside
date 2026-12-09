@@ -743,6 +743,9 @@ fn run(
             }
             Message::Hotkey(source, event) if source == epoch => match event {
                 HotkeyEvent::PasteLast(true) => Command::PasteLast,
+                HotkeyEvent::Meeting(true) if !crate::hotkeys::shortcut_recording() => {
+                    Command::Meeting
+                }
                 HotkeyEvent::Note(true) => {
                     if crate::hotkeys::shortcut_recording() {
                         continue;
