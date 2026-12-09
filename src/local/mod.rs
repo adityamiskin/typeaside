@@ -726,19 +726,6 @@ pub fn worker_main() -> Result<()> {
 }
 
 fn load_speech(model: ModelId, language: Option<String>) -> Result<(gguf::Model, vad::Vad)> {
-    let language = if model == ModelId::Cohere {
-        let language = language.unwrap_or_else(|| "en".to_owned());
-        ensure!(
-            [
-                "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"
-            ]
-            .contains(&language.as_str()),
-            "Cohere does not support language {language}; choose a language in Settings"
-        );
-        Some(language)
-    } else {
-        language
-    };
     let dir = model.directory()?;
     ensure!(
         model.installed(),

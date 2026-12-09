@@ -8,15 +8,17 @@ use std::{fs, path::PathBuf, str::FromStr};
 pub enum ModelId {
     #[default]
     ParakeetV3,
-    Cohere,
+    Cohere2,
+    Cohere2Nano,
     WhisperTurbo,
     ParakeetUnifiedEn,
     NemotronEn,
 }
 impl ModelId {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::ParakeetV3,
-        Self::Cohere,
+        Self::Cohere2,
+        Self::Cohere2Nano,
         Self::WhisperTurbo,
         Self::ParakeetUnifiedEn,
         Self::NemotronEn,
@@ -24,7 +26,8 @@ impl ModelId {
     pub fn key(self) -> &'static str {
         match self {
             Self::ParakeetV3 => "parakeet-v3",
-            Self::Cohere => "cohere",
+            Self::Cohere2 => "cohere-2",
+            Self::Cohere2Nano => "cohere-2-nano",
             Self::WhisperTurbo => "whisper-turbo",
             Self::ParakeetUnifiedEn => "parakeet-unified-en",
             Self::NemotronEn => "nemotron-en",
@@ -33,7 +36,8 @@ impl ModelId {
     pub fn label(self) -> &'static str {
         match self {
             Self::ParakeetV3 => "Parakeet v3",
-            Self::Cohere => "Cohere Transcribe",
+            Self::Cohere2 => "Cohere Transcribe 2",
+            Self::Cohere2Nano => "Cohere Transcribe 2 Nano",
             Self::WhisperTurbo => "Whisper large-v3-turbo",
             Self::ParakeetUnifiedEn => "Parakeet Unified",
             Self::NemotronEn => "Nemotron English",
@@ -42,7 +46,8 @@ impl ModelId {
     pub fn description(self) -> &'static str {
         match self {
             Self::ParakeetV3 => "25 European languages",
-            Self::Cohere => "14 languages incl. CJK, select spoken language",
+            Self::Cohere2 => "14 languages incl. CJK, most accurate",
+            Self::Cohere2Nano => "14 languages incl. CJK, fast on CPU",
             Self::WhisperTurbo => "99 languages",
             Self::ParakeetUnifiedEn => "English, GPU accelerated",
             Self::NemotronEn => "English, fastest, streams while you speak",
@@ -55,7 +60,8 @@ impl ModelId {
         use super::assets::*;
         match self {
             Self::ParakeetV3 => &PARAKEET_V3,
-            Self::Cohere => &COHERE,
+            Self::Cohere2 => &COHERE_2,
+            Self::Cohere2Nano => &COHERE_2_NANO,
             Self::WhisperTurbo => &WHISPER_TURBO,
             Self::ParakeetUnifiedEn => &PARAKEET_UNIFIED_EN,
             Self::NemotronEn => &NEMOTRON_EN,
@@ -89,6 +95,10 @@ impl ModelId {
 impl FromStr for ModelId {
     type Err = anyhow::Error;
     fn from_str(key: &str) -> Result<Self> {
+        // Cohere Transcribe 2 replaced Cohere Transcribe 03-2026, with the same languages.
+        if key == "cohere" {
+            return Ok(Self::Cohere2);
+        }
         Self::ALL
             .into_iter()
             .find(|id| id.key() == key)

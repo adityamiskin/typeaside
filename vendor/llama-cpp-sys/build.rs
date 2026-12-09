@@ -2,7 +2,7 @@ use std::{env, path::PathBuf};
 
 fn main() {
     let include = env::var("DEP_TRANSCRIBE_INCLUDE_DIR")
-        .expect("transcribe-cpp-sys 0.4.1 must export its installed ggml headers");
+        .expect("transcribe-cpp-sys must export its installed ggml headers");
     assert!(PathBuf::from(&include).join("ggml.h").is_file());
     println!("cargo:rerun-if-changed=llama");
     println!("cargo:rerun-if-changed=CMakeLists.txt");

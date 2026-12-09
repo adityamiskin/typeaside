@@ -24,11 +24,17 @@ pub(super) const PARAKEET_V3: [Asset; 1] = [Asset {
     sha256: "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181",
     size: 485425504,
 }];
-pub(super) const COHERE: [Asset; 1] = [Asset {
-    name: "cohere-transcribe-03-2026-Q4_K_M.gguf",
-    url: "https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf/resolve/7353b6040bdc1be9e5a3823d99d5fe12afe88264/cohere-transcribe-03-2026-Q4_K_M.gguf",
-    sha256: "0ea56826d8bd5d74b7143a4a04e022dc1bb75452cfae49d98b6acb0c1d16a1fb",
-    size: 1558162944,
+pub(super) const COHERE_2: [Asset; 1] = [Asset {
+    name: "cohere-transcribe-2.0-Q4_K_M.gguf",
+    url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q4_K_M.gguf",
+    sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
+    size: 1404711296,
+}];
+pub(super) const COHERE_2_NANO: [Asset; 1] = [Asset {
+    name: "cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+    url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+    sha256: "96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81",
+    size: 334728224,
 }];
 pub(super) const SILERO_VAD: Asset = Asset {
     name: "silero-vad-v6.2-F32.gguf",
