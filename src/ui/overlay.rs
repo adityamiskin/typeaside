@@ -132,6 +132,10 @@ impl Overlay {
         self.notice("Copied", &preview, &[], |s| format!("“{s}”"), window, cx);
     }
 
+    pub fn meeting_saved(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.notice("Meeting saved", name, &[], str::to_owned, window, cx);
+    }
+
     pub fn exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set(Visual::Exit, window, cx);
     }

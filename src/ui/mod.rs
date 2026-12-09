@@ -50,6 +50,7 @@ pub struct AppState {
     capture_window: Option<WindowHandle<capture::Capture>>,
     failed: Vec<FailedRecording>,
     file_transcribing: Option<String>,
+    meeting: Option<typeaside::engine::MeetingStatus>,
     phase: Phase,
     save_error: Option<String>,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -297,6 +298,7 @@ fn start_ui(
         wispr_account,
         wispr_login: None,
         file_transcribing: None,
+        meeting: None,
         key_hint: if is_demo {
             "Saved in keyring"
         } else {
@@ -359,14 +361,16 @@ fn start_ui(
     #[cfg(not(target_os = "linux"))]
     let tray = tray::spawn(sender, paste_available);
     // Tray registration waits on the status bar over D-Bus; a slow bar must not delay the window.
-    let (enable_paste, paste_enabled) = async_channel::unbounded::<()>();
+    let (tray_change, tray_changes) = async_channel::unbounded::<tray::Action>();
     cx.spawn(async move |_| {
         #[cfg(target_os = "linux")]
         let tray = tray.await;
         let tray = tray.inspect_err(|e| eprintln!("typeaside: tray unavailable: {e:#}"));
-        while paste_enabled.recv().await.is_ok() {
-            if let Ok(tray) = &tray {
-                tray.enable_paste();
+        while let Ok(change) = tray_changes.recv().await {
+            match (&tray, change) {
+                (Ok(tray), tray::Action::PasteAvailable) => tray.enable_paste(),
+                (Ok(tray), tray::Action::Meeting(active)) => tray.set_meeting(active),
+                _ => {}
             }
         }
     })
@@ -376,8 +380,8 @@ fn start_ui(
         while let Ok(action) = actions.recv().await {
             cx.update(|cx| match action {
                 tray::Action::Quit => cx.quit(),
-                tray::Action::PasteAvailable => {
-                    let _ = enable_paste.try_send(());
+                change @ (tray::Action::PasteAvailable | tray::Action::Meeting(_)) => {
+                    let _ = tray_change.try_send(change);
                 }
                 tray::Action::Command(command) => {
                     tray_state.update(cx, |s, _| {
@@ -505,6 +509,41 @@ fn start_ui(
                         s.file_transcribing = Some(name);
                         cx.notify();
                     });
+                }
+                Event::Meeting(status) => {
+                    if !is_demo {
+                        let _ = tray_updates
+                            .try_send(tray::Action::Meeting(status.map(|status| status.paused)));
+                    }
+                    let started = state.update(cx, |s, cx| {
+                        let started = s.meeting.is_none() && status.is_some();
+                        s.meeting = status;
+                        cx.notify();
+                        started
+                    });
+                    if started {
+                        tick_meeting(state.clone(), cx);
+                    }
+                }
+                Event::MeetingSaved { path, note } => {
+                    if let Ok(note) = typeaside::notes::new_note(note) {
+                        state.update(cx, |s, cx| {
+                            s.change_note(typeaside::notes::Op::Put(note));
+                            cx.notify();
+                        });
+                    }
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let updated = surface.is_some_and(|h| {
+                        h.update(cx, |v, w, cx| v.meeting_saved(&name, w, cx))
+                            .is_ok()
+                    });
+                    if !updated && let Ok(h) = overlay::open(state.clone(), cx) {
+                        let _ = h.update(cx, |v, w, cx| v.meeting_saved(&name, w, cx));
+                        surface = Some(h);
+                    }
                 }
                 Event::Failed(failed) => {
                     state.update(cx, |s, cx| {
@@ -669,6 +708,25 @@ fn start_ui(
                     }
                 }
             });
+        }
+    })
+    .detach();
+}
+
+/// Redraws the elapsed time once a second while a meeting runs.
+fn tick_meeting(state: gpui::Entity<AppState>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(1))
+                .await;
+            let running = state.update(cx, |s, cx| {
+                cx.notify();
+                s.meeting.is_some()
+            });
+            if !running {
+                break;
+            }
         }
     })
     .detach();

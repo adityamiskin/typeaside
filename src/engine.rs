@@ -93,6 +93,12 @@ pub struct FailedRecording {
     pub retrying: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeetingStatus {
+    pub started: SystemTime,
+    pub paused: bool,
+}
+
 #[derive(Debug, Clone)]
 pub enum Event {
     #[cfg(target_os = "linux")]
@@ -122,6 +128,12 @@ pub enum Event {
         edited: String,
     },
     Failed(Vec<FailedRecording>),
+    /// The running meeting, or None once it has ended.
+    Meeting(Option<MeetingStatus>),
+    MeetingSaved {
+        path: PathBuf,
+        note: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -143,6 +155,10 @@ pub enum Command {
     /// Streams Event::Level from the mic without recording, for settings and onboarding.
     MicTest(bool),
     MicPreview,
+    /// Starts a meeting transcript, or stops the running one.
+    Meeting,
+    /// Pauses the running meeting, or resumes it.
+    PauseMeeting,
 }
 
 pub struct Engine {
@@ -603,6 +619,7 @@ fn run(
     let mut held_modes = Vec::new();
     let mut monitor: Option<(AudioRecorder, Option<Instant>)> = None;
     let mut effects = None;
+    let mut meeting: Option<crate::meeting::Meeting> = None;
     let mut restoring = Vec::new();
     let mut reply_visible = false;
     let mut capture_open = false;
@@ -1117,9 +1134,18 @@ fn run(
                         }
                         context = (start_mode, app, selection);
                         crate::http::prewarm(&config);
+                        // A meeting is audible to everyone on the call, so dictating during one
+                        // must not pause, duck or chime.
+                        let quiet = meeting
+                            .as_ref()
+                            .is_some_and(crate::meeting::Meeting::active);
                         effects = crate::media::ListeningEffects::start(
-                            config.sounds,
-                            config.media_control,
+                            config.sounds && !quiet,
+                            if quiet {
+                                crate::config::MediaControl::Off
+                            } else {
+                                config.media_control
+                            },
                         );
                         phase(&events, Phase::Listening(start_mode));
                     }
@@ -1400,6 +1426,18 @@ fn run(
             Command::MicTest(false) => {
                 monitor = None;
             }
+            Command::Meeting => match meeting.take() {
+                Some(running) if running.active() => running.stop(),
+                _ => match crate::meeting::Meeting::start(&config, &paths, events.clone()) {
+                    Ok(started) => meeting = Some(started),
+                    Err(error) => report_error(&events, error),
+                },
+            },
+            Command::PauseMeeting => {
+                if let Some(running) = meeting.as_ref().filter(|running| running.active()) {
+                    running.toggle_pause();
+                }
+            }
             Command::MicTest(true) | Command::MicPreview if recorder.is_none() => {
                 ready = None;
                 match AudioRecorder::monitor(&config) {
@@ -1433,6 +1471,9 @@ fn run(
     }
     drop(recorder);
     drop(monitor);
+    if let Some(meeting) = meeting {
+        meeting.stop();
+    }
     stop_effects(&mut effects, &mut restoring);
     for thread in restoring {
         let _ = thread.join();

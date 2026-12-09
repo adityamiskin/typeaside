@@ -398,8 +398,24 @@ fn sender() -> &'static mpsc::Sender<Request> {
         std::thread::spawn(move || {
             let mut worker: Option<Worker> = None;
             let mut streaming = false;
+            // A dictation stream cannot be interrupted, so meeting segments wait for it to end.
+            let mut deferred = Vec::new();
             let mut idle = crate::config::LocalUnload::default().after();
+            let transcribe =
+                |worker: &mut Option<Worker>, speech: Speech, audio: Vec<f32>, reply: Reply| {
+                    let result =
+                        ensure(worker, Some(speech)).and_then(|worker| worker.transcribe(&audio));
+                    if result.is_err() {
+                        *worker = None;
+                    }
+                    let _ = reply.send(result.map_err(|e: anyhow::Error| e.to_string()));
+                };
             loop {
+                if !streaming {
+                    for (speech, audio, reply) in deferred.drain(..) {
+                        transcribe(&mut worker, speech, audio, reply);
+                    }
+                }
                 let request = match idle.filter(|_| worker.is_some() && !streaming) {
                     Some(idle) => rx.recv_timeout(idle),
                     None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
@@ -411,13 +427,11 @@ fn sender() -> &'static mpsc::Sender<Request> {
                             worker = None;
                         }
                     }
+                    Ok(Request::Transcribe(speech, audio, reply)) if streaming => {
+                        deferred.push((speech, audio, reply));
+                    }
                     Ok(Request::Transcribe(speech, audio, reply)) => {
-                        let result = ensure(&mut worker, Some(speech))
-                            .and_then(|worker| worker.transcribe(&audio));
-                        if result.is_err() {
-                            worker = None;
-                        }
-                        let _ = reply.send(result.map_err(|e: anyhow::Error| e.to_string()));
+                        transcribe(&mut worker, speech, audio, reply);
                     }
                     Ok(Request::Begin(speech)) => {
                         streaming = ensure(&mut worker, Some(speech))
