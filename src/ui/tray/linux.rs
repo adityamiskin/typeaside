@@ -5,6 +5,7 @@ use super::Action;
 struct TypeAsideTray {
     sender: async_channel::Sender<Action>,
     paste_available: bool,
+    meeting: Option<bool>,
 }
 
 impl Tray for TypeAsideTray {
@@ -32,7 +33,24 @@ impl Tray for TypeAsideTray {
         let _ = self.sender.try_send(Action::Open);
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        vec![
+        let pause = self.meeting.map(|paused| {
+            StandardItem {
+                label: if paused {
+                    "Resume meeting"
+                } else {
+                    "Pause meeting"
+                }
+                .into(),
+                activate: Box::new(|this: &mut Self| {
+                    let _ = this
+                        .sender
+                        .try_send(Action::Command(crate::ui::instance::Command::PauseMeeting));
+                }),
+                ..Default::default()
+            }
+            .into()
+        });
+        let mut items = vec![
             StandardItem {
                 label: "Open TypeAside".into(),
                 activate: Box::new(|this: &mut Self| {
@@ -53,6 +71,24 @@ impl Tray for TypeAsideTray {
             }
             .into(),
             StandardItem {
+                label: if self.meeting.is_some() {
+                    "Stop meeting"
+                } else {
+                    "Start meeting"
+                }
+                .into(),
+                activate: Box::new(|this: &mut Self| {
+                    let _ = this
+                        .sender
+                        .try_send(Action::Command(crate::ui::instance::Command::Meeting));
+                }),
+                ..Default::default()
+            }
+            .into(),
+        ];
+        items.extend(pause);
+        items.push(
+            StandardItem {
                 label: "Quit".into(),
                 activate: Box::new(|this: &mut Self| {
                     let _ = this.sender.try_send(Action::Quit);
@@ -60,7 +96,8 @@ impl Tray for TypeAsideTray {
                 ..Default::default()
             }
             .into(),
-        ]
+        );
+        items
     }
 }
 
@@ -72,6 +109,10 @@ impl TrayHandle {
     pub fn enable_paste(&self) {
         self._handle.update(|tray| tray.paste_available = true);
     }
+
+    pub fn set_meeting(&self, paused: Option<bool>) {
+        self._handle.update(|tray| tray.meeting = paused);
+    }
 }
 
 pub fn spawn(
@@ -81,6 +122,7 @@ pub fn spawn(
     let handle = TypeAsideTray {
         sender,
         paste_available,
+        meeting: None,
     }
     .spawn()?;
     Ok(TrayHandle { _handle: handle })

@@ -169,6 +169,8 @@ pub fn spawn() -> async_channel::Receiver<Event> {
                 | Event::FileStarted(_)
                 | Event::Level(_)
                 | Event::Failed(_)
+                | Event::Meeting(_)
+                | Event::MeetingSaved { .. }
                 | Event::Edited { .. } => {}
             }
             tx.send_blocking(event).is_ok()

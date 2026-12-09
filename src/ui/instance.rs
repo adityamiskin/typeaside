@@ -15,6 +15,8 @@ pub enum Command {
     Toggle,
     Cancel,
     PasteLast,
+    Meeting,
+    PauseMeeting,
 }
 
 impl Command {
@@ -26,6 +28,8 @@ impl Command {
             Self::Toggle => "dictation toggle",
             Self::Cancel => "dictation cancel",
             Self::PasteLast => "paste-last",
+            Self::Meeting => "meeting toggle",
+            Self::PauseMeeting => "meeting pause",
         }
     }
 
@@ -38,6 +42,8 @@ impl Command {
             Self::Toggle => Some(Engine::Toggle),
             Self::Cancel => Some(Engine::Cancel),
             Self::PasteLast => Some(Engine::PasteLast),
+            Self::Meeting => Some(Engine::Meeting),
+            Self::PauseMeeting => Some(Engine::PauseMeeting),
         }
     }
 }
@@ -53,6 +59,8 @@ impl std::str::FromStr for Command {
             "dictation toggle" => Ok(Self::Toggle),
             "dictation cancel" => Ok(Self::Cancel),
             "paste-last" => Ok(Self::PasteLast),
+            "meeting toggle" => Ok(Self::Meeting),
+            "meeting pause" => Ok(Self::PauseMeeting),
             _ => Err("unknown command"),
         }
     }
@@ -121,6 +129,8 @@ mod tests {
             Command::Toggle,
             Command::Cancel,
             Command::PasteLast,
+            Command::Meeting,
+            Command::PauseMeeting,
         ] {
             assert_eq!(command.as_str().parse(), Ok(command));
         }
