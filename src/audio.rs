@@ -290,6 +290,15 @@ impl AudioRecorder {
         audio
     }
 
+    pub(crate) fn discard(&self) -> usize {
+        let Ok(mut buffer) = self.buffer.lock() else {
+            return 0;
+        };
+        let samples = buffer.len() * 16_000 / self.sample_rate as usize;
+        buffer.clear();
+        samples
+    }
+
     pub fn limit_reached(&self) -> bool {
         self.buffer
             .lock()

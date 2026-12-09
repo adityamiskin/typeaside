@@ -12,11 +12,7 @@ use chrono::{DateTime, Local};
 use std::{
     fmt::Write as _,
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+    sync::mpsc,
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime},
 };
@@ -28,11 +24,14 @@ const LONGEST_SEGMENT: usize = RATE * 30;
 const LONGEST_MEETING: Duration = Duration::from_secs(3 * 60 * 60);
 
 pub struct Meeting {
-    stopped: Arc<AtomicBool>,
-    paused: Arc<AtomicBool>,
-    started: SystemTime,
-    events: async_channel::Sender<Event>,
+    stopped: bool,
+    control: mpsc::Sender<Control>,
     thread: JoinHandle<()>,
+}
+
+enum Control {
+    TogglePause,
+    Stop,
 }
 
 impl Meeting {
@@ -43,9 +42,7 @@ impl Meeting {
     ) -> Result<Self> {
         let started = Local::now();
         let path = transcript_path(paths, started)?;
-        let stopped = Arc::new(AtomicBool::new(false));
-        let paused = Arc::new(AtomicBool::new(false));
-        let (stopping, pausing, sender) = (stopped.clone(), paused.clone(), events.clone());
+        let (control, commands) = mpsc::channel();
         let config = config.clone();
         let (opened, ready) = mpsc::sync_channel(1);
         // cpal streams are not Send, so captures are opened on the thread that owns them.
@@ -66,39 +63,32 @@ impl Meeting {
                     lines: Vec::new(),
                 };
                 let _ = opened.send(Ok(()));
-                let _ = sender.try_send(Event::Meeting(Some(MeetingStatus {
-                    started: started.into(),
-                    paused: false,
-                })));
-                record(config, tracks, transcript, &stopping, &pausing, sender);
+                record(config, tracks, transcript, commands, events);
             })?;
         ready.recv().context("Meeting recorder stopped")??;
         Ok(Self {
-            stopped,
-            paused,
-            started: started.into(),
-            events,
+            stopped: false,
+            control,
             thread,
         })
     }
 
     pub fn toggle_pause(&self) {
-        let paused = !self.paused.fetch_xor(true, Ordering::AcqRel);
-        let _ = self.events.try_send(Event::Meeting(Some(MeetingStatus {
-            started: self.started,
-            paused,
-        })));
-        self.thread.thread().unpark();
+        let _ = self.control.send(Control::TogglePause);
     }
 
     pub fn active(&self) -> bool {
-        !self.stopped.load(Ordering::Acquire) && !self.thread.is_finished()
+        !self.stopped && !self.finished()
+    }
+
+    pub fn finished(&self) -> bool {
+        self.thread.is_finished()
     }
 
     /// Returns at once; the last segments are transcribed and saved in the background.
-    pub fn stop(self) {
-        self.stopped.store(true, Ordering::Release);
-        self.thread.thread().unpark();
+    pub fn stop(&mut self) {
+        self.stopped = true;
+        let _ = self.control.send(Control::Stop);
     }
 }
 
@@ -139,8 +129,7 @@ impl Track {
 
     /// Drops what was captured while paused, keeping later timestamps on the meeting's clock.
     fn skip(&mut self) -> Result<()> {
-        let audio = self.capture.drain()?;
-        self.start += self.pending.len() + audio.len();
+        self.start += self.pending.len() + self.capture.discard()?;
         self.pending.clear();
         Ok(())
     }
@@ -165,9 +154,22 @@ enum Capture {
     Device(AudioRecorder),
     #[cfg(target_os = "linux")]
     Monitor(Monitor),
+    #[cfg(test)]
+    Test(std::sync::Arc<std::sync::Mutex<Vec<f32>>>),
 }
 
 impl Capture {
+    fn discard(&mut self) -> Result<usize> {
+        match self {
+            Self::Device(recorder) => match recorder.take_error() {
+                Some(error) => anyhow::bail!(error),
+                None => Ok(recorder.discard()),
+            },
+            #[cfg(any(target_os = "linux", test))]
+            _ => Ok(self.drain()?.len()),
+        }
+    }
+
     fn drain(&mut self) -> Result<Vec<f32>> {
         match self {
             Self::Device(recorder) => match recorder.take_error() {
@@ -176,6 +178,8 @@ impl Capture {
             },
             #[cfg(target_os = "linux")]
             Self::Monitor(monitor) => monitor.drain(),
+            #[cfg(test)]
+            Self::Test(samples) => Ok(std::mem::take(&mut *samples.lock().unwrap())),
         }
     }
 }
@@ -211,7 +215,7 @@ fn system_audio() -> Result<Capture> {
 #[cfg(target_os = "linux")]
 struct Monitor {
     child: std::process::Child,
-    samples: Arc<std::sync::Mutex<Vec<f32>>>,
+    samples: std::sync::Arc<std::sync::Mutex<Vec<f32>>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -234,7 +238,7 @@ impl Monitor {
             .spawn()
             .context("parec is not installed")?;
         let mut stdout = child.stdout.take().context("parec has no output")?;
-        let samples = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let samples = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let writer = samples.clone();
         thread::Builder::new()
             .name("typeaside-meeting-monitor".into())
@@ -279,18 +283,47 @@ impl Drop for Monitor {
 
 fn record(
     config: AppConfig,
-    mut tracks: Vec<Track>,
+    tracks: Vec<Track>,
     transcript: Transcript,
-    stopped: &AtomicBool,
-    paused: &AtomicBool,
+    control: mpsc::Receiver<Control>,
     events: async_channel::Sender<Event>,
 ) {
-    let started = Instant::now();
-    let now = || (started.elapsed().as_secs_f64() * RATE as f64) as usize;
+    let started = transcript.started;
     let (segments, queue) = mpsc::channel();
+    let worker_events = events.clone();
     let worker = thread::Builder::new()
         .name("typeaside-meeting-transcribe".into())
-        .spawn(move || transcribe_all(&config, queue, transcript, events));
+        .spawn(move || transcribe_all(&config, queue, transcript, worker_events));
+    match worker {
+        Ok(worker) => {
+            capture(tracks, started, control, &segments, &events);
+            drop(segments);
+            let _ = worker.join();
+        }
+        Err(error) => {
+            let _ = events.try_send(Event::Notice(format!(
+                "Could not start transcription: {error}"
+            )));
+        }
+    }
+    let _ = events.try_send(Event::Meeting(None));
+}
+
+fn capture(
+    mut tracks: Vec<Track>,
+    started: DateTime<Local>,
+    control: mpsc::Receiver<Control>,
+    segments: &mpsc::Sender<Item>,
+    events: &async_channel::Sender<Event>,
+) {
+    let clock = Instant::now();
+    let now = || (clock.elapsed().as_secs_f64() * RATE as f64) as usize;
+    let status = |paused| {
+        let _ = events.try_send(Event::Meeting(Some(MeetingStatus {
+            started: SystemTime::from(started),
+            paused,
+        })));
+    };
     let send = |segment: Option<Segment>| {
         if let Some(segment) = segment {
             let _ = segments.send(Item::Speech(segment));
@@ -318,22 +351,26 @@ fn record(
         open
     };
     let mut paused_at = None;
-    while !stopped.load(Ordering::Acquire)
-        && started.elapsed() < LONGEST_MEETING
-        && !tracks.is_empty()
-    {
-        thread::park_timeout(Duration::from_millis(250));
-        match (paused_at, paused.load(Ordering::Acquire)) {
-            (None, true) => {
-                tracks.retain_mut(&flush);
-                paused_at = Some(now());
+    let discard = |track: &mut Track| track.skip().is_ok();
+    status(false);
+    while clock.elapsed() < LONGEST_MEETING && !tracks.is_empty() {
+        match control.recv_timeout(Duration::from_millis(250)) {
+            Ok(Control::TogglePause) => {
+                if let Some(at) = paused_at.take() {
+                    tracks.retain_mut(discard);
+                    let _ = segments.send(Item::Paused { at, until: now() });
+                    status(false);
+                } else {
+                    tracks.retain_mut(&flush);
+                    paused_at = Some(now());
+                    status(true);
+                }
             }
-            (Some(at), false) => {
-                let _ = segments.send(Item::Paused { at, until: now() });
-                paused_at = None;
+            Ok(Control::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) if paused_at.is_some() => {
+                tracks.retain_mut(discard)
             }
-            (Some(_), true) => tracks.retain_mut(|track| track.skip().is_ok()),
-            (None, false) => tracks.retain_mut(&drain),
+            Err(mpsc::RecvTimeoutError::Timeout) => tracks.retain_mut(&drain),
         }
     }
     match paused_at {
@@ -341,11 +378,6 @@ fn record(
             let _ = segments.send(Item::Paused { at, until: now() });
         }
         None => tracks.retain_mut(&flush),
-    }
-    drop(tracks);
-    drop(segments);
-    if let Ok(worker) = worker {
-        let _ = worker.join();
     }
 }
 
@@ -396,7 +428,6 @@ fn transcribe_all(
             note: transcript.note(ended),
         });
     }
-    let _ = events.try_send(Event::Meeting(None));
 }
 
 fn transcribe(config: &AppConfig, audio: &[f32]) -> Result<String> {
@@ -412,7 +443,9 @@ fn transcribe(config: &AppConfig, audio: &[f32]) -> Result<String> {
 
 fn levels(audio: &[f32]) -> Vec<f32> {
     audio
-        .chunks_exact(WINDOW)
+        .as_chunks::<WINDOW>()
+        .0
+        .iter()
         .map(|window| (window.iter().map(|x| x * x).sum::<f32>() / WINDOW as f32).sqrt())
         .collect()
 }
@@ -595,6 +628,40 @@ mod tests {
         assert!(segment("You", 0, tone(30., 0.)).is_none());
         let speech = segment("You", LONGEST_SEGMENT, joined(&[(1.5, 0.), (2., 0.1)])).unwrap();
         assert_eq!(speech.at, LONGEST_SEGMENT + 15 * WINDOW);
+    }
+
+    #[test]
+    fn resume_discards_audio_buffered_since_the_last_paused_drain() {
+        let (commands, control) = mpsc::channel();
+        let (segments, queue) = mpsc::channel();
+        let (events, status) = async_channel::unbounded();
+        let before = tone(1., 0.1);
+        let after = tone(1., 0.2);
+        let samples = std::sync::Arc::new(std::sync::Mutex::new(before.clone()));
+        thread::scope(|scope| {
+            let track = Track::new("You", Capture::Test(samples.clone()));
+            scope.spawn(move || {
+                capture(vec![track], Local::now(), control, &segments, &events);
+            });
+            let toggle = |paused| {
+                commands.send(Control::TogglePause).unwrap();
+                while !matches!(
+                    status.recv_blocking().unwrap(),
+                    Event::Meeting(Some(status)) if status.paused == paused
+                ) {}
+            };
+            toggle(true);
+            *samples.lock().unwrap() = tone(1., 0.3);
+            toggle(false);
+            *samples.lock().unwrap() = after.clone();
+            commands.send(Control::Stop).unwrap();
+        });
+        let items: Vec<_> = queue.into_iter().collect();
+        assert!(matches!(
+            items.as_slice(),
+            [Item::Speech(first), Item::Paused { .. }, Item::Speech(last)]
+                if first.audio == before && last.audio == after
+        ));
     }
 
     #[test]

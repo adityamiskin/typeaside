@@ -1426,8 +1426,9 @@ fn run(
             Command::MicTest(false) => {
                 monitor = None;
             }
-            Command::Meeting => match meeting.take() {
+            Command::Meeting => match meeting.as_mut() {
                 Some(running) if running.active() => running.stop(),
+                Some(saving) if !saving.finished() => {}
                 _ => match crate::meeting::Meeting::start(&config, &paths, events.clone()) {
                     Ok(started) => meeting = Some(started),
                     Err(error) => report_error(&events, error),
@@ -1471,7 +1472,7 @@ fn run(
     }
     drop(recorder);
     drop(monitor);
-    if let Some(meeting) = meeting {
+    if let Some(mut meeting) = meeting {
         meeting.stop();
     }
     stop_effects(&mut effects, &mut restoring);
