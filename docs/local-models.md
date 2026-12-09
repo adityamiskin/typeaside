@@ -7,14 +7,15 @@ Settings → Dictation lists the available models. Download several, then use **
 | `parakeet-v3`         | 25 European languages                              | 486 MB   | transcribe.cpp, Q4_K_M GGUF      |
 | `parakeet-unified-en` | English                                            | 732 MB   | transcribe.cpp, Q8_0 GGUF, GPU   |
 | `nemotron-en`         | English                                            | 476 MB   | transcribe.cpp, Q4_K_M GGUF, streams on CPU |
-| `cohere`              | 14, including Arabic, Chinese, Japanese and Korean | 1,559 MB | transcribe.cpp, Q4_K_M GGUF      |
+| `cohere-2`            | 14, including Arabic, Chinese, Japanese and Korean | 1,405 MB | transcribe.cpp, Q4_K_M GGUF      |
+| `cohere-2-nano`       | 14, including Arabic, Chinese, Japanese and Korean | 335 MB   | transcribe.cpp, Q4_K_M GGUF      |
 | `whisper-turbo`       | 99                                                 | 620 MB   | transcribe.cpp, Q5_K_M GGUF, GPU |
 
 Sizes use decimal MB and exclude the 1.24 MB Silero VAD downloaded alongside each model. Every asset is pinned to a Hugging Face commit with its exact byte size and SHA-256 in `src/local/assets.rs`.
 
-Cohere uses **Spoken language**; Auto uses English. Whisper detects language in Auto. Parakeet v3 detects language itself. All models use transcribe.cpp's Silero VAD v6.2 GGUF on the CPU. Each recording starts with fresh VAD state. The worker trims non-speech edges with 200 ms padding, returns an empty transcript without speech, and splits recordings longer than 25 s at the longest pause in the preceding 10 s, or the least speech-like frame. Chunks without speech are skipped. Whisper uses segment timestamps to keep seeking within a chunk.
+Cohere Transcribe 2 and Nano use **Spoken language**, or detect it in Auto without reporting it. Whisper detects language in Auto. Parakeet v3 detects language itself. All models use transcribe.cpp's Silero VAD v6.2 GGUF on the CPU. Each recording starts with fresh VAD state. The worker trims non-speech edges with 200 ms padding, returns an empty transcript without speech, and splits recordings longer than 25 s at the longest pause in the preceding 10 s, or the least speech-like frame. Chunks without speech are skipped. Whisper uses segment timestamps to keep seeking within a chunk.
 
-Each model's installation marker covers its GGUF and VAD, plus LICENSE and NOTICE for Nemotron English. Stale ONNX installations show as not installed. No shared runtime download is needed. When speech is On device the selected model loads in the background; switching models or language replaces the worker. **Unload when idle** defaults to 30 min. Each GGUF model runs 1.5 s of silence at load to compile GPU kernels before dictation.
+Each model's installation marker covers its GGUF and VAD, plus LICENSE and NOTICE for Nemotron English. Stale ONNX installations show as not installed. No shared runtime download is needed. Cohere Transcribe 2 replaced Cohere Transcribe 03-2026: a saved `cohere` selection becomes `cohere-2`. Download Cohere Transcribe 2 to use that selection. When speech is On device the selected model loads in the background; switching models or language replaces the worker. **Unload when idle** defaults to 30 min. Each GGUF model runs 1.5 s of silence at load to compile GPU kernels before dictation.
 
 ## Offline AI editing
 
@@ -22,13 +23,13 @@ Set the **AI editing** panel to **On device** and download **S1-mini by Superwhi
 
 With on-device speech, speech runs first in the existing worker. The pipeline applies replacements, detects a trailing "send" and removes filler words, then asks the same worker process for cleanup before expanding snippets. S1-mini loads on the first eligible cleanup and stays alongside the speech model until the existing idle unload, a model or language switch, removal, or cancellation. With speech through an API key, the worker starts without a speech model and loads only S1-mini, at startup and at key press, under the same idle unload. When an API-key speech request falls back on device because the provider is unreachable, cloud editing is skipped and only fillers are removed. Cleanup can run between messages of the next capture's stream. Escape during cleanup kills the worker; the cancelled dictation is not delivered and the next dictation starts a fresh worker.
 
-The engine is llama.cpp pinned at `c06f84160a30c66d7b5a2829ae9b3ea15275cbc3` (`vendor/llama-cpp-sys/UPSTREAM`), compiled against transcribe-cpp-sys 0.4.1's ggml headers and libraries. There is one ggml build and registry: Vulkan on Linux/Windows x86_64, Metal on macOS, CPU fallback.
+The engine is llama.cpp pinned at `c06f84160a30c66d7b5a2829ae9b3ea15275cbc3` (`vendor/llama-cpp-sys/UPSTREAM`), compiled against transcribe-cpp-sys 0.6.0's ggml 1.1.0 headers and libraries. There is one ggml build and registry: Vulkan on Linux/Windows x86_64, Metal on macOS, CPU fallback.
 
 The model is pinned to Hugging Face commit `34add00a48a2e5d24e5a4ee5405a99620a3a240c` of `superwhisper/s1-mini-GGUF`, Q4_K_M, SHA-256 `3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634`. All three assets have pinned sizes and hashes in `src/local/assets.rs`; the installer verifies them and keeps LICENSE and NOTICE beside the GGUF. License: Apache-2.0 plus the naming term requiring **S1-mini** by **Superwhisper**.
 
 Requests use the model card's system prompt and the Qwen3 disabled-thinking assistant prefix, greedy decoding, a 1,024-token context and four threads. Matching prompt tokens reuse their KV state; the previous answer is discarded before the next request. Output is capped at about twice the input's tokens (at most 512), since the output guard rejects anything longer anyway. Generation also stops once a complete UTF-8 output prefix exceeds the existing 1.3 length ratio, since continuing cannot make it acceptable. A prompt that does not leave 512 tokens of room skips cleanup and keeps the transcript: chunking would split sentences and lists across requests, and a dictation that long (roughly 300 words) is rare. Errors, timeouts, a missing model and implausible output (reply preambles, length ratios outside 0.25 to 1.3) fall back to the filler-free transcript. Filler-only input becomes empty before reaching the model.
 
-Mapping uses the per-app styles: Formal to `formal`, Casual to `semi-formal` (standard capitalization and punctuation, as the cloud prompt defines Casual), Very casual to `casual`; `semi-casual` is unused. S1-mini is English-only: it runs when the language is English, or on Auto when on-device speech only transcribes English (Parakeet Unified, Cohere) or the transcript detects as English with `whatlang`, since Parakeet v3 and API speech report no detected language. Email-category apps use `Context: email`, all others `general`. Every request uses `Structure: lists`: explicit enumerations become lists and prose stays prose.
+Mapping uses the per-app styles: Formal to `formal`, Casual to `semi-formal` (standard capitalization and punctuation, as the cloud prompt defines Casual), Very casual to `casual`; `semi-casual` is unused. S1-mini is English-only: it runs when the language is English, or on Auto when on-device speech only transcribes English (Parakeet Unified, Nemotron English) or the transcript detects as English with `whatlang`, since Parakeet v3, Cohere Transcribe 2 and API speech report no detected language. Email-category apps use `Context: email`, all others `general`. Every request uses `Structure: lists`: explicit enumerations become lists and prose stays prose.
 
 ### Cleanup verification
 
@@ -88,7 +89,7 @@ Linux CPU and Vulkan inference on the Radeon 780M and RTX 4060 are covered in th
 
 ## GPU acceleration
 
-Every on-device model runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.4.1 (ggml): Vulkan on Linux x86_64 and Windows x64, Metal on macOS, CPU elsewhere. The worker prefers an integrated GPU, then a discrete one, then the CPU. A discrete laptop GPU powers down about 25 s after use even with the model loaded, so every dictation after a pause pays its wake-up: on this machine a 4.9 s clip took 1,060 to 1,120 ms on the RTX 4060 after 35 s idle, against 170 to 210 ms on the Radeon 780M. `TYPEASIDE_LOCAL_DEVICE=gpu` prefers the discrete GPU (desktops) and `=cpu` forces the CPU. If the GPU fails to load the model or to run the warm-up, the worker reloads it on the CPU. GPU sessions use one CPU thread for the per-token decoder. Each run gets a fresh session so a long recording's scratch memory is released.
+Every on-device model runs on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.6.0 (ggml): Vulkan on Linux x86_64 and Windows x64, Metal on macOS, CPU elsewhere. The worker prefers an integrated GPU, then a discrete one, then the CPU. A discrete laptop GPU powers down about 25 s after use even with the model loaded, so every dictation after a pause pays its wake-up: on this machine a 4.9 s clip took 1,060 to 1,120 ms on the RTX 4060 after 35 s idle, against 170 to 210 ms on the Radeon 780M. `TYPEASIDE_LOCAL_DEVICE=gpu` prefers the discrete GPU (desktops) and `=cpu` forces the CPU. If the GPU fails to load the model or to run the warm-up, the worker reloads it on the CPU. GPU sessions use one CPU thread for the per-token decoder. Each run gets a fresh session so a long recording's scratch memory is released.
 
 Parakeet v3 and Cohere now use Q4_K_M GGUF, replacing ONNX Runtime completely, including the VAD. The CPU gap measured with transcribe.cpp 0.2.4 no longer justifies keeping a second inference stack. CPU sessions use half the logical CPUs, capped at eight; GPU decoder sessions use one. Parakeet's upstream LibriSpeech test-clean WER is 1.98% at Q4_K_M against 1.95% at F32. See the migration measurements below for this machine's worker timings.
 
@@ -111,7 +112,7 @@ The example requires an explicit isolated home. It never reads the daily-driver 
 ```bash
 export TYPEASIDE_HOME="$(mktemp -d -p ~/.cache typeaside-models.XXXXXX)"
 cargo build --example local_models
-for model in parakeet-v3 cohere whisper-turbo; do
+for model in parakeet-v3 cohere-2-nano whisper-turbo; do
   target/debug/examples/local_models --download "$model"
 done
 target/debug/examples/local_models --list
@@ -120,7 +121,7 @@ target/debug/examples/local_models tests/fixtures/local-models-en.wav tests/fixt
 target/debug/examples/local_models tests/fixtures/local-models-en.wav tests/fixtures/local-models-fr.wav --model whisper-turbo --auto
 ```
 
-To exercise cancellation in a fresh isolated home, `--download cohere 500` cancels after 500 ms. It should return `Download cancelled`; `--list` must show it uninstalled. Retry without the delay to install it.
+To exercise cancellation in a fresh isolated home, `--download cohere-2-nano 500` cancels after 500 ms. It should return `Download cancelled`; `--list` must show it uninstalled. Retry without the delay to install it.
 
 The clips were generated with eSpeak NG 1.52.0, voices `en-us` and `fr-fr`, speed 145, then converted with ffmpeg to 16 kHz mono signed 16-bit PCM. They contain original verification text:
 
@@ -133,6 +134,21 @@ espeak-ng -v fr-fr -s 145 -w /tmp/local-fr.wav 'Bonjour, la réunion est demain 
 ffmpeg -i /tmp/local-en.wav -ar 16000 -ac 1 tests/fixtures/local-models-en.wav
 ffmpeg -i /tmp/local-fr.wav -ar 16000 -ac 1 tests/fixtures/local-models-fr.wav
 ```
+
+## Cohere Transcribe 2 verification
+
+transcribe.cpp 0.6.0 adds the `cohere_v2` family. Both GGUFs matched their pinned sizes and SHA-256 values. On a 2-core Linux VM, CPU only, a standalone harness ran `src/local/gguf.rs` unchanged (load, silent warm-up, `transcribe`) against transcribe-cpp 0.6.0, without the VAD or worker:
+
+```text
+cohere-2-nano en:   The meeting is tomorrow at 3 in the afternoon. Please bring your notes.
+cohere-2-nano fr:   Bonjour, la réunion est demain à trois heures. Merci de préparer vos notes.
+cohere-2-nano auto: same text for both clips
+cohere-2 en:        The meeting is tomorrow at 3 in the afternoon. Please bring your notes.
+cohere-2 fr/auto:   Bonjour, la réunion est demain à 3h. Merci de préparer vos notes.
+parakeet-v3:        unchanged from the 0.4.1 transcripts below
+```
+
+Nano matches the recorded Cohere Transcribe 03-2026 output word for word. On one inference thread, Nano took about 3.6 s and the 2B about 18 s per 5 s clip; these timings come from a contended 2-core machine and are not representative. The vendored llama.cpp also built and linked against ggml 1.1.0, and S1-mini cleaned a sample on CPU. GPU backends, the full worker and the app build were not run on that machine.
 
 ## ggml 0.4.1 migration verification
 
@@ -270,11 +286,12 @@ Release-to-text no longer grows with the recording on a GPU; at 10 s the offline
 
 ## Attribution
 
-Speech inference uses [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.4.1 (MIT) and ggml (MIT). Portable CPU build flags and system BLAS exclusion live in `.cargo/config.toml`.
+Speech inference uses [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.6.0 (MIT) and ggml (MIT). Portable CPU build flags and system BLAS exclusion live in `.cargo/config.toml`.
 
 - Nemotron English: NVIDIA Open Model License, [Q4_K_M conversion](https://huggingface.co/handy-computer/nemotron-speech-streaming-en-0.6b-gguf), commit `7df420cc3fb915a3b334560dac712af44fc41ef5`; LICENSE and NOTICE download alongside the weights.
 - Parakeet v3: NVIDIA weights, CC-BY-4.0, [Q4_K_M conversion](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf), commit `d8d8c32cb2017c57e5307767343e97870f8a7f53`.
-- Cohere Transcribe: Apache-2.0 weights, [Q4_K_M conversion](https://huggingface.co/handy-computer/cohere-transcribe-03-2026-gguf), commit `7353b6040bdc1be9e5a3823d99d5fe12afe88264`.
+- Cohere Transcribe 2: Apache-2.0 weights, [Q4_K_M conversion](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), commit `c5ee570b152bafdede71a08da15a10526d889209`.
+- Cohere Transcribe 2 Nano: Apache-2.0 weights, [Q4_K_M conversion](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf), commit `e964315c3683c5c767418452ccce0819f455ac11`.
 - Silero VAD v6.2: MIT, [F32 conversion](https://huggingface.co/handy-computer/silero-vad-v6.2-gguf), commit `a9b2d61c20ae4ddf3644edb34969e8185a485448`.
 - Parakeet Unified English: NVIDIA, CC-BY-4.0, Q8_0 at commit `7e948f21`.
 - Whisper large-v3-turbo: OpenAI, MIT, Q5_K_M at commit `18ada752`.

@@ -34,12 +34,12 @@ gpui-kit = "0.7.3"
 chrono = "0.4"
 flacenc = { version = "0.5.1", default-features = false }
 minisign-verify = "0.3"
-transcribe-cpp = { version = "=0.4.1", default-features = false }
+transcribe-cpp = { version = "=0.6.0", default-features = false }
 typeaside-llama-cpp-sys = { path = "vendor/llama-cpp-sys" }
 whatlang = { version = "0.16", default-features = false }
 
 [target.'cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))'.dependencies]
-transcribe-cpp = { version = "=0.4.1", default-features = false, features = ["vulkan"] }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["vulkan"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false, features = ["wayland"] }
@@ -57,7 +57,7 @@ tray-icon = { version = "0.26.1", default-features = false }
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-transcribe-cpp = { version = "=0.4.1", default-features = false, features = ["metal"] }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["metal"] }
 core-graphics = "0.24"
 core-foundation = "0.10"
 objc2 = "0.6"
