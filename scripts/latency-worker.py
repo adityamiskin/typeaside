@@ -42,8 +42,8 @@ def main():
             result = json.loads(worker.stdout.readline())
             return result
 
-        def clean(text, styling='semi-formal', email=False):
-            data = json.dumps([text, dict(styling=styling, email=email)]).encode()
+        def clean(text, casual=False):
+            data = json.dumps([text, dict(parakeet=True, casual=casual, terms=[])]).encode()
             return request(bytes([5]) + struct.pack('<Q', len(data)) + data)
 
         for clip in args.clips:
@@ -92,9 +92,9 @@ def main():
             assert len(cases) == 12, len(cases)
             for iteration in range(args.runs):
                 for index, (text, tone, app) in enumerate(cases):
-                    styling = {'Casual': 'semi-formal', 'VeryCasual': 'casual', 'Formal': 'formal'}[tone]
+                    casual = tone == 'VeryCasual'
                     start = time.perf_counter_ns()
-                    result = clean(text, styling, app != 'None')
+                    result = clean(text, casual)
                     print(json.dumps(dict(case=index + 1, iteration=iteration, raw=text,
                                           cleanup=result, ms=(time.perf_counter_ns() - start) / 1e6)), flush=True)
         if args.probes:

@@ -117,7 +117,7 @@ pub fn model() -> typeaside::local::Status {
     }
 }
 
-/// S1-mini follows `TYPEASIDE_DEMO_MODEL` when editing is on device.
+/// Word Fixer follows `TYPEASIDE_DEMO_MODEL` when editing is on device.
 pub fn cleanup_model() -> typeaside::local::Status {
     if std::env::var("TYPEASIDE_DEMO_EDITING").as_deref() == Ok("local") {
         model()

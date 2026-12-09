@@ -24,8 +24,8 @@ def main():
     workers = {}
     logs = []
 
-    def clean(worker, text, styling='semi-formal', email=False):
-        payload = json.dumps([text, dict(styling=styling, email=email)]).encode()
+    def clean(worker, text, casual=False):
+        payload = json.dumps([text, dict(parakeet=True, casual=casual, terms=[])]).encode()
         worker.stdin.write(bytes([5]) + len(payload).to_bytes(8, 'little') + payload)
         worker.stdin.flush()
         return json.loads(worker.stdout.readline())
@@ -43,12 +43,12 @@ def main():
         time.sleep(1)
         for iteration in range(args.runs):
             for index, (text, tone, app) in enumerate(cases):
-                styling = {'Casual': 'semi-formal', 'VeryCasual': 'casual', 'Formal': 'formal'}[tone]
+                casual = tone == 'VeryCasual'
                 row = dict(case=index + 1, iteration=iteration, raw=text)
                 order = ['baseline', 'cache'] if (index + iteration) % 2 == 0 else ['cache', 'baseline']
                 for name in order:
                     started = time.perf_counter_ns()
-                    row[name] = clean(workers[name], text, styling, app != 'None')
+                    row[name] = clean(workers[name], text, casual)
                     row[name + '_ms'] = (time.perf_counter_ns() - started) / 1e6
                 print(json.dumps(row), flush=True)
     finally:

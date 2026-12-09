@@ -2,6 +2,8 @@
 
 Release-to-text latency measured through the real app, base `20fa723`. Host: Linux x86_64, Ryzen 9 8945HS, Radeon 780M, RTX 4060 Laptop, firmware power profile `quiet`.
 
+AI-editing figures here were measured with S1-mini by Superwhisper, which Hex Word Fixer has since replaced; see [offline AI editing](local-models.md#offline-ai-editing).
+
 ## Method
 
 `scripts/e2e-latency.py` exports committed source, patches only the delivery callback to write a timestamped JSON file, and drives a release build with `typeaside dictation start/stop`. Each run has its own `TYPEASIDE_HOME`, `XDG_RUNTIME_DIR`, private D-Bus session and instance socket, and records from a silent PipeWire null sink. Physical hotkeys are disabled in the export. The daily-driver app is never contacted.

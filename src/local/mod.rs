@@ -517,7 +517,7 @@ fn sender() -> &'static mpsc::Sender<Request> {
     })
 }
 
-/// Loads what the configured stages run on this computer: the speech model, or only S1-mini
+/// Loads what the configured stages run on this computer: the speech model, or only Word Fixer
 /// when speech uses a key.
 pub fn prewarm(config: &crate::config::AppConfig) {
     let warm = match config.transcription {
@@ -533,7 +533,7 @@ pub fn prewarm(config: &crate::config::AppConfig) {
         let _ = sender().send(Request::Warm(speech));
     }
 }
-/// Loads S1-mini beside the speech model while the user speaks, so cleanup does not wait for
+/// Loads Word Fixer beside the speech model while the user speaks, so cleanup does not wait for
 /// it after release. Startup leaves it unloaded to keep idle memory low.
 pub fn prewarm_cleanup(config: &crate::config::AppConfig, app_id: Option<&str>) {
     if config.local_editing() && CleanupSettings::may_apply(config, app_id) {
@@ -672,13 +672,19 @@ pub fn cleanup_text(
     app_id: Option<&str>,
     cancel: Arc<AtomicBool>,
 ) -> String {
-    // S1-mini sometimes keeps "um"; stripping first also makes filler-only input empty.
-    let text = crate::cleanup::remove_fillers(text, config.language.as_deref());
-    match CleanupSettings::for_app(config, app_id, &text) {
-        Some(settings) if !text.is_empty() => {
-            crate::cleanup::checked_output(&text, clean(&text, settings, cancel), false)
+    // Filler-only input becomes empty; Word Fixer would keep a line it deletes entirely.
+    let stripped = crate::cleanup::remove_fillers(text, config.language.as_deref());
+    if stripped.is_empty() {
+        return stripped;
+    }
+    match CleanupSettings::for_app(config, app_id, &stripped) {
+        // Word Fixer reads the punctuation around fillers to repair the seams they leave.
+        Some(settings) => {
+            let cleaned =
+                crate::cleanup::checked_output(text, clean(text, settings, cancel), false);
+            if cleaned == text { stripped } else { cleaned }
         }
-        _ => text,
+        None => stripped,
     }
 }
 
@@ -783,7 +789,7 @@ fn cleanup_job(input: &mut impl Read, model: &mut Option<cleanup::Model>) -> Res
         *model = Some(cleanup::Model::load()?);
     }
     model
-        .as_mut()
+        .as_ref()
         .context("Missing cleanup model")?
         .clean(&text, settings)
 }
