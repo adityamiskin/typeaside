@@ -41,6 +41,7 @@ pub enum Shortcut {
     Pause,
     Note,
     PasteLast,
+    Meeting,
 }
 
 pub struct MainWindow {

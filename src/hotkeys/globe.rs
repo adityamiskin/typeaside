@@ -86,6 +86,7 @@ pub fn follow(config: &crate::config::AppConfig) {
         config.translate_hotkey.as_ref(),
         config.pause_hotkey.as_ref(),
         config.paste_last_hotkey.as_ref(),
+        config.meeting_hotkey.as_ref(),
     ]
     .into_iter()
     .flatten()

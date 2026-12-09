@@ -26,6 +26,8 @@ gpui_kit::assets::icon_assets!(
         ChevronUp,
         ChevronDown,
         RotateCw,
+        Pause,
+        Play,
         X
     ]
 );

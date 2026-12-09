@@ -47,6 +47,7 @@ pub enum HotkeyEvent {
     Pause(bool),
     Note(bool),
     PasteLast(bool),
+    Meeting(bool),
     Interrupt,
 }
 
@@ -115,6 +116,7 @@ impl HotkeyService {
             (&config.pause_hotkey, HotkeyEvent::Pause),
             (&config.note_hotkey, HotkeyEvent::Note),
             (&config.paste_last_hotkey, HotkeyEvent::PasteLast),
+            (&config.meeting_hotkey, HotkeyEvent::Meeting),
         ] {
             if let Some(value) = value {
                 combos.push(Combo::parse(value, event)?);
@@ -357,6 +359,7 @@ mod tests {
             config.pause_hotkey.as_ref(),
             config.note_hotkey.as_ref(),
             config.paste_last_hotkey.as_ref(),
+            config.meeting_hotkey.as_ref(),
         ] {
             let value = value.expect("every shortcut has a default");
             assert!(Combo::parse(value, HotkeyEvent::Main).is_ok(), "{value}");

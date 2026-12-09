@@ -357,12 +357,11 @@ impl MainWindow {
                     })),
             )
             .child({
-                let link = |id: &'static str, label: String, command: Command| {
-                    div()
-                        .id(id)
-                        .hover(|style| style.text_color(p.fg))
-                        .cursor_pointer()
-                        .child(label)
+                let button = |id: &'static str, label: &'static str, command: Command| {
+                    Button::new(id)
+                        .secondary()
+                        .small()
+                        .label(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.state.read(cx).command(command.clone());
                         }))
@@ -371,29 +370,24 @@ impl MainWindow {
                     .ml_auto()
                     .flex()
                     .flex_none()
-                    .gap(px(10.))
-                    .text_size(px(12.))
-                    .text_color(p.muted);
+                    .items_center()
+                    .gap(px(8.));
                 match state.meeting {
-                    None => {
-                        meeting.child(link("meeting", "Start meeting".into(), Command::Meeting))
-                    }
-                    Some(status) => {
-                        let seconds = status.started.elapsed().unwrap_or_default().as_secs();
-                        let elapsed = format!("{}:{:02}", seconds / 60, seconds % 60);
-                        meeting
-                            .child(div().text_color(p.fg).child(if status.paused {
-                                format!("Meeting paused {elapsed}")
-                            } else {
-                                format!("Meeting {elapsed}")
-                            }))
-                            .child(link(
-                                "pause-meeting",
-                                if status.paused { "Resume" } else { "Pause" }.into(),
-                                Command::PauseMeeting,
-                            ))
-                            .child(link("meeting", "Stop".into(), Command::Meeting))
-                    }
+                    None => meeting.child(button("meeting", "Start meeting", Command::Meeting)),
+                    Some(status) => meeting
+                        .child(
+                            div()
+                                .mr(px(4.))
+                                .text_size(px(13.))
+                                .text_color(if status.paused { p.muted } else { p.fg })
+                                .child(super::meeting_pill::elapsed(&status)),
+                        )
+                        .child(button(
+                            "pause-meeting",
+                            if status.paused { "Resume" } else { "Pause" },
+                            Command::PauseMeeting,
+                        ))
+                        .child(button("meeting", "Stop", Command::Meeting)),
                 }
             })
             .child(

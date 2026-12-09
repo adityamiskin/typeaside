@@ -33,6 +33,7 @@ pub enum HotkeyEvent {
     Pause(bool),
     Note(bool),
     PasteLast(bool),
+    Meeting(bool),
     /// A key pressed while Fn is held: Fn+Left is Home, not dictation.
     #[cfg(target_os = "macos")]
     Interrupt,
@@ -68,6 +69,7 @@ impl State {
             (config.pause_hotkey.as_deref(), HotkeyEvent::Pause),
             (config.note_hotkey.as_deref(), HotkeyEvent::Note),
             (config.paste_last_hotkey.as_deref(), HotkeyEvent::PasteLast),
+            (config.meeting_hotkey.as_deref(), HotkeyEvent::Meeting),
         ] {
             if let Some(value) = value {
                 let double = value.ends_with("*2");
