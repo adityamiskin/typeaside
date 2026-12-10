@@ -4,8 +4,8 @@ use super::{
     window::{MainWindow, Shortcut},
 };
 use gpui::{
-    AppContext, Context, Entity, FontWeight, IntoElement, Styled, Window, div, point, prelude::*,
-    px,
+    App, AppContext, Context, Entity, FontWeight, IntoElement, Styled, Window, div, point,
+    prelude::*, px,
 };
 use gpui_kit::component::{
     IndexPath, Sizable,
@@ -928,70 +928,7 @@ impl MainWindow {
     }
     /// Downloads run one at a time; a request during another download waits its turn.
     pub(super) fn download_model(&mut self, model: DownloadTarget, cx: &mut Context<Self>) {
-        if self.state.read(cx).model_cancel.is_some() {
-            self.state.update(cx, |s, _| {
-                if !s.download_queue.contains(&model) {
-                    s.download_queue.push(model);
-                }
-            });
-            return;
-        }
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (progress_tx, progress_rx) = async_channel::unbounded();
-        let task = cx.background_executor().spawn({
-            let cancel = cancel.clone();
-            async move {
-                model.download(&cancel, move |percent| {
-                    let _ = progress_tx.try_send(percent);
-                })
-            }
-        });
-        self.state.update(cx, |s, cx| {
-            model.set_status(s, Status::Downloading(0));
-            s.model_cancel = Some(cancel);
-            cx.notify();
-        });
-        let state = self.state.clone();
-        cx.spawn(async move |this, cx| {
-            while let Ok(percent) = progress_rx.recv().await {
-                state.update(cx, |s, cx| {
-                    model.set_status(s, Status::Downloading(percent));
-                    cx.notify();
-                });
-            }
-            let result = task.await;
-            state.update(cx, |s, cx| {
-                let cancelled = s
-                    .model_cancel
-                    .take()
-                    .is_some_and(|cancel| cancel.load(Ordering::Relaxed));
-                let status = match result {
-                    Ok(()) => {
-                        if let DownloadTarget::Speech(model) = model
-                            && !s.config.local_model.installed()
-                        {
-                            s.config.local_model = model;
-                            s.persist();
-                        }
-                        Status::Installed
-                    }
-                    Err(_) if cancelled => Status::NotInstalled,
-                    Err(error) => {
-                        eprintln!("typeaside model download: {error:#}");
-                        Status::Failed
-                    }
-                };
-                model.set_status(s, status);
-                cx.notify();
-            });
-            let next = state.update(cx, |s, _| {
-                (!s.download_queue.is_empty()).then(|| s.download_queue.remove(0))
-            });
-            if let Some(next) = next {
-                let _ = this.update(cx, |this, cx| this.download_model(next, cx));
-            }
-        })
-        .detach();
+        download(self.state.clone(), model, cx);
     }
 
     fn cancel_model(&mut self, cx: &mut Context<Self>) {
@@ -1332,7 +1269,7 @@ impl MainWindow {
                         )
                         .child(
                             button(action, false, p)
-                                .id("s1-mini")
+                                .id("word-fixer")
                                 .when(
                                     downloading
                                         && !matches!(
@@ -1650,4 +1587,70 @@ fn segmented<T: Copy + PartialEq + 'static>(
                     });
                 }))
         }))
+}
+
+pub(super) fn download(state: Entity<AppState>, model: DownloadTarget, cx: &mut App) {
+    if state.read(cx).model_cancel.is_some() {
+        state.update(cx, |s, _| {
+            if !s.download_queue.contains(&model) {
+                s.download_queue.push(model);
+            }
+        });
+        return;
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (progress_tx, progress_rx) = async_channel::unbounded();
+    let task = cx.background_executor().spawn({
+        let cancel = cancel.clone();
+        async move {
+            model.download(&cancel, move |percent| {
+                let _ = progress_tx.try_send(percent);
+            })
+        }
+    });
+    state.update(cx, |s, cx| {
+        model.set_status(s, Status::Downloading(0));
+        s.model_cancel = Some(cancel);
+        cx.notify();
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(percent) = progress_rx.recv().await {
+            state.update(cx, |s, cx| {
+                model.set_status(s, Status::Downloading(percent));
+                cx.notify();
+            });
+        }
+        let result = task.await;
+        state.update(cx, |s, cx| {
+            let cancelled = s
+                .model_cancel
+                .take()
+                .is_some_and(|cancel| cancel.load(Ordering::Relaxed));
+            let status = match result {
+                Ok(()) => {
+                    if let DownloadTarget::Speech(model) = model
+                        && !s.config.local_model.installed()
+                    {
+                        s.config.local_model = model;
+                        s.persist();
+                    }
+                    Status::Installed
+                }
+                Err(_) if cancelled => Status::NotInstalled,
+                Err(error) => {
+                    eprintln!("typeaside model download: {error:#}");
+                    Status::Failed
+                }
+            };
+            model.set_status(s, status);
+            cx.notify();
+        });
+        let next = state.update(cx, |s, _| {
+            (!s.download_queue.is_empty()).then(|| s.download_queue.remove(0))
+        });
+        if let Some(next) = next {
+            cx.update(|cx| download(state, next, cx));
+        }
+    })
+    .detach();
 }

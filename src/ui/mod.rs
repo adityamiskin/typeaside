@@ -341,6 +341,13 @@ fn start_ui(
         onboarding_raw: None,
         onboarding_transcript: None,
     });
+    if !is_demo
+        && typeaside::local::CleanupModel::remove_previous()
+        && state.read(cx).config.local_editing()
+        && !typeaside::local::CleanupModel::installed()
+    {
+        settings::download(state.clone(), settings::DownloadTarget::Cleanup, cx);
+    }
     if let Some(notice) = notice
         && let Ok(handle) = overlay::open(state.clone(), cx)
     {

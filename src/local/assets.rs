@@ -43,26 +43,12 @@ pub(super) const SILERO_VAD: Asset = Asset {
     size: 1241056,
 };
 
-pub(super) const S1_MINI: [Asset; 3] = [
-    Asset {
-        name: "s1-mini-q4_k_m.gguf",
-        url: "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/s1-mini-q4_k_m.gguf",
-        size: 484219808,
-        sha256: "3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634",
-    },
-    Asset {
-        name: "LICENSE",
-        url: "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/LICENSE",
-        size: 12033,
-        sha256: "f715982df6ce767ae64864d74b95644e5d658aab54717dbceeb252eb3cbcb421",
-    },
-    Asset {
-        name: "NOTICE",
-        url: "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/NOTICE",
-        size: 507,
-        sha256: "6eb1e98a0d0046dd1b71da19d3b64ebccc12622e7d62e5efcad10298b4d66292",
-    },
-];
+pub(super) const WORD_FIXER: Asset = Asset {
+    name: "HexCleanupTagger-3-onnx.zip",
+    url: "https://github.com/anomalyco/hex/releases/download/model-cleanup-tagger-3/HexCleanupTagger-3-onnx.zip",
+    size: 26975342,
+    sha256: "e8e468e3e36b45a0c62f6aab136a49ecb0de451e43690f02bffe5303140c42ce",
+};
 
 pub(super) const NEMOTRON_EN: [Asset; 3] = [
     Asset {

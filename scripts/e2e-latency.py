@@ -75,7 +75,6 @@ def prepare(args):
             ]))
             .arg("--local-worker")''')
     if args.experiments:
-        edit('src/local/cleanup.rs', 'llama_memory_clear(memory, true);', '''llama_memory_clear(memory, std::env::var("TA_CLEAR_DATA").as_deref() != Ok("0"));''')
         edit('src/local/mod.rs', 'mod vad;', 'pub(crate) mod vad;')
         edit('src/local/vad.rs', 'pub(super) struct Vad', 'pub(crate) struct Vad')
         edit('src/audio.rs', '    pub fn stop(mut self, keep_ready: bool)', '''    pub(crate) fn latency_snapshot(&self) -> Option<Vec<f32>> {
@@ -105,24 +104,6 @@ def prepare(args):
                                 }
                                 tail
                             });''')
-        edit('src/local/cleanup.rs', 'let input_chars = raw.chars().count().max(1) as f64;', '''let input_chars = if std::env::var("TA_LENGTH_GUARD").as_deref() == Ok("0") {
-                f64::INFINITY
-            } else { raw.chars().count().max(1) as f64 };''')
-        edit('src/local/cleanup.rs', 'llama_log_set(Some(discard_log), std::ptr::null_mut());', '''if std::env::var("TA_LLAMA_LOG").as_deref() == Ok("1") {
-                llama_log_set(None, std::ptr::null_mut());
-            } else { llama_log_set(Some(discard_log), std::ptr::null_mut()); }''')
-        edit('src/local/cleanup.rs', 'params.n_threads = 4;', '''params.n_threads = std::env::var("TA_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(4);''')
-        edit('src/local/cleanup.rs', 'params.n_threads_batch = 4;', '''params.n_threads_batch = std::env::var("TA_BATCH_THREADS").ok().and_then(|s| s.parse().ok()).unwrap_or(params.n_threads);''')
-        edit('src/local/cleanup.rs', 'params.n_batch = CONTEXT as u32;', '''params.n_batch = std::env::var("TA_BATCH").ok().and_then(|s| s.parse().ok()).unwrap_or(CONTEXT as u32);''')
-        edit('src/local/cleanup.rs', 'params.n_ubatch = 512;', '''params.n_ubatch = std::env::var("TA_UBATCH").ok().and_then(|s| s.parse().ok()).unwrap_or(512);
-            if std::env::var("TA_FLASH").as_deref() == Ok("1") { params.flash_attn_type = 1; }''')
-        edit('src/local/cleanup.rs', 'params.n_gpu_layers = if std::env::var("TYPEASIDE_LOCAL_DEVICE").as_deref() == Ok("cpu")', '''params.n_gpu_layers = if std::env::var("TA_CLEANUP_CPU").as_deref() == Ok("1") || std::env::var("TYPEASIDE_LOCAL_DEVICE").as_deref() == Ok("cpu")''')
-        edit('src/local/cleanup.rs', 'let previous = std::mem::take(&mut self.prompt);', '''if std::env::var("TA_CACHE").as_deref() == Ok("0") { self.prompt.clear(); }
-            let previous = std::mem::take(&mut self.prompt);''')
-        edit('src/local/cleanup.rs', 'let status = llama_decode(ctx, batch);', '''let prefill = self.prompt.is_empty();
-                let started = std::time::Instant::now();
-                let status = llama_decode(ctx, batch);
-                if prefill { eprintln!("PREFILL cached={} tokens={} ms={}", shared, tokens.len(), started.elapsed().as_micros() as f64 / 1000.0); }''')
         edit('src/local/mod.rs', '        Some(_) => None,', '''        Some(_) if std::env::var("TA_PRELOAD_CLEANUP").as_deref() != Ok("1") => None,''')
     (args.scratch / 'instrumentation.patch').write_text(''.join(patches))
     (args.scratch / 'revision.txt').write_bytes(subprocess.check_output(['git', 'rev-parse', args.ref]))
