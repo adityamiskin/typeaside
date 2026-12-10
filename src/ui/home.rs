@@ -327,6 +327,35 @@ impl MainWindow {
             (stats.streak.to_string(), "day streak"),
             (format!("{} ms", stats.median), "median latency"),
         ];
+        let meeting = {
+            let button = |id: &'static str, label: &'static str, command: Command| {
+                Button::new(id)
+                    .secondary()
+                    .small()
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.read(cx).command(command.clone());
+                    }))
+            };
+            let meeting = div().flex().flex_none().items_center().gap(px(8.));
+            match state.meeting {
+                None => meeting.child(button("meeting", "Start meeting", Command::Meeting)),
+                Some(status) => meeting
+                    .child(
+                        div()
+                            .mr(px(4.))
+                            .text_size(px(13.))
+                            .text_color(if status.paused { p.muted } else { p.fg })
+                            .child(super::meeting_pill::elapsed(&status)),
+                    )
+                    .child(button(
+                        "pause-meeting",
+                        if status.paused { "Resume" } else { "Pause" },
+                        Command::PauseMeeting,
+                    ))
+                    .child(button("meeting", "Stop", Command::Meeting)),
+            }
+        };
         let stats = div()
             .flex()
             .items_center()
@@ -356,43 +385,10 @@ impl MainWindow {
                             )
                     })),
             )
-            .child({
-                let button = |id: &'static str, label: &'static str, command: Command| {
-                    Button::new(id)
-                        .secondary()
-                        .small()
-                        .label(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.state.read(cx).command(command.clone());
-                        }))
-                };
-                let meeting = div()
-                    .ml_auto()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(8.));
-                match state.meeting {
-                    None => meeting.child(button("meeting", "Start meeting", Command::Meeting)),
-                    Some(status) => meeting
-                        .child(
-                            div()
-                                .mr(px(4.))
-                                .text_size(px(13.))
-                                .text_color(if status.paused { p.muted } else { p.fg })
-                                .child(super::meeting_pill::elapsed(&status)),
-                        )
-                        .child(button(
-                            "pause-meeting",
-                            if status.paused { "Resume" } else { "Pause" },
-                            Command::PauseMeeting,
-                        ))
-                        .child(button("meeting", "Stop", Command::Meeting)),
-                }
-            })
             .child(
                 div()
                     .id("transcribe-file")
+                    .ml_auto()
                     .min_w_0()
                     .text_ellipsis()
                     .text_size(px(12.))
@@ -760,7 +756,7 @@ impl MainWindow {
         }
         page(
             LIST_WIDTH,
-            header("Home").child(div().flex_1()).child(
+            header("Home").child(div().flex_1()).child(meeting).child(
                 Input::new(&self.search_input)
                     .w(px(240.))
                     .min_h(px(30.))
