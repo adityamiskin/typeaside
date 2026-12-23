@@ -121,8 +121,8 @@ GGUF idle CPU was 0%, load was 0.22 s, and swap was zero. Baseline ONNX PSS supp
 Final worker latency samples were `[325, 316, 335, 339, 320]` and `[987, 1026, 1006, 1022, 999]` ms. CPU samples were `[2.46, 2.41, 2.56, 2.59, 2.43]` and `[7.54, 7.87, 7.72, 7.85, 7.66]` seconds.
 
 ```bash
-TYPEASIDE_LOCAL_DEVICE=cpu python3 -I /home/aditya/Projects/.ta-scripts/worker_bench.py "$BINARY" parakeet-v3 tests/fixtures/local-models-en.wav 2
-TYPEASIDE_LOCAL_DEVICE=cpu python3 -I /home/aditya/Projects/.ta-scripts/worker_bench.py "$BINARY" parakeet-v3 tests/fixtures/local-models-en.wav 6
+TYPEASIDE_LOCAL_DEVICE=cpu python3 -I scripts/worker-bench.py "$BINARY" parakeet-v3 tests/fixtures/local-models-en.wav 2
+TYPEASIDE_LOCAL_DEVICE=cpu python3 -I scripts/worker-bench.py "$BINARY" parakeet-v3 tests/fixtures/local-models-en.wav 6
 ```
 
 English and French fixture transcripts (4.875/4.987 s audio), with the spoken language set to en/fr:

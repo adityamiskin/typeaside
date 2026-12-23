@@ -19,7 +19,7 @@ The exact Q4 hashes live in `src/local/assets.rs`. Q8 hashes from the same HF AP
 
 ## Measurement contract
 
-Linux x86_64, Ryzen 9 8945HS, 16 logical CPUs, 14 GiB RAM; eight CPU inference threads, one decoder thread on GPU. All builds use at most `-j6`, the specified Vulkan SDK, and a reflink copy of `spec/target` under `/home/aditya/Projects/.ta-targets/nemotron/target`. The app home, runtime/socket, models, logs and exported source are isolated under the same `nemotron` directory. Existing models and LibriSpeech clips were reused; only the two new model packages were downloaded.
+Linux x86_64, Ryzen 9 8945HS, 16 logical CPUs, 14 GiB RAM; eight CPU inference threads, one decoder thread on GPU. All builds use at most `-j6`, the specified Vulkan SDK, and a dedicated Cargo target directory. The app home, runtime/socket, models, logs and exported source are isolated in a scratch directory that was not kept. Existing models and LibriSpeech clips were reused; only the two new model packages were downloaded.
 
 The real-app measurements use `scripts/e2e-latency.py` with an uncommitted Nemotron adapter around its exported harness. A private Pulse sink feeds the GPUI recorder; the CLI drives the isolated instance socket; instrumented delivery writes JSON rather than pasting. AI editing is off, language is `en`, capture settle is 600 ms, release tail remains 200 ms. Each clip has one excluded warmup and five scored warm dictations. Median is the middle sample; p90 is nearest rank, hence the maximum with n=5. Clipboard/key injection is excluded. Models load before a ten-second idle probe. Compilation finishes before scored runs.
 

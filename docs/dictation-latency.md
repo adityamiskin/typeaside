@@ -149,7 +149,7 @@ TYPEASIDE_LOCAL_DEVICE=auto "$CARGO_TARGET_DIR/release/examples/local_models" \
   --bench "$TA_SCRATCH/clips/release-risk.json" "$TA_SCRATCH/release-risk.jsonl"
 ```
 
-Raw samples, traces, export patches and binary hashes for this run are kept outside the repo in `/home/aditya/Projects/.ta-targets/e2e-scratch` (`benchmarks/` holds the summarized JSONL).
+Raw samples, traces, export patches and binaries from this run were not kept.
 
 ## Limits
 
