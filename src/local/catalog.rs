@@ -8,7 +8,9 @@ use std::{fs, path::PathBuf, str::FromStr};
 pub enum ModelId {
     #[default]
     ParakeetV3,
+    #[serde(rename = "cohere-2")]
     Cohere2,
+    #[serde(rename = "cohere-2-nano")]
     Cohere2Nano,
     WhisperTurbo,
     ParakeetUnifiedEn,

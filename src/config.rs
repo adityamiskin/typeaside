@@ -506,3 +506,22 @@ impl AppConfig {
         std::fs::rename(temporary, &paths.config_file).context("failed to save config")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::AppConfig;
+    use crate::local::ModelId;
+
+    #[test]
+    fn local_model_choice_survives_a_restart() {
+        for local_model in ModelId::ALL {
+            let config = AppConfig {
+                local_model,
+                ..AppConfig::default()
+            };
+            let saved = serde_json::to_vec(&config).unwrap();
+            let loaded: AppConfig = serde_json::from_slice(&saved).unwrap();
+            assert_eq!(loaded.local_model, local_model);
+        }
+    }
+}
