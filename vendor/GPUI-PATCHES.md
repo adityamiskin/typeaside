@@ -14,4 +14,7 @@ shaders and rasterized its glyphs again. The atlas carries an epoch: clearing
 it, or a device loss reported by the first window, makes the other windows
 repaint instead of drawing stale tiles.
 
+gpui-pre decodes only the image formats an app meets on a clipboard or the web;
+upstream also links EXR, TIFF, DDS, HDR and six more.
+
 Keep these patches when upgrading GPUI.

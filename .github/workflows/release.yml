@@ -100,6 +100,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.platform }}
+      # A panic aborts, so Linux needs no tables for unwinding Rust code (5 MB). Tests do unwind,
+      # which keeps this out of Cargo's own config.
+      - name: Leave out unwind tables
+        if: runner.os == 'Linux'
+        run: echo "RUSTFLAGS=-C force-unwind-tables=no" >> "$GITHUB_ENV"
       - run: cargo build --locked --release
       - name: Package macOS
         if: runner.os == 'macOS'
