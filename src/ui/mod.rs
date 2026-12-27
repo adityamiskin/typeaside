@@ -205,7 +205,7 @@ pub fn run(is_demo: bool, hidden: bool, started: std::time::Instant) -> anyhow::
                         if startup.notice.is_some() {
                             let _ = actions.0.try_send(tray::Action::Open);
                         }
-                        start_ui(startup, paths, is_demo, actions, started, cx)
+                        start_ui(startup, paths, is_demo, hidden, actions, started, cx)
                     }
                     Err(error) => {
                         eprintln!("typeaside: cannot load configuration: {error:#}");
@@ -234,6 +234,7 @@ fn start_ui(
     startup: Startup,
     paths: AppPaths,
     is_demo: bool,
+    hidden: bool,
     actions: Actions,
     started: std::time::Instant,
     cx: &mut App,
@@ -352,6 +353,10 @@ fn start_ui(
         && let Ok(handle) = overlay::open(state.clone(), cx)
     {
         let _ = handle.update(cx, |view, window, cx| view.warning(&notice, window, cx));
+    }
+    #[cfg(target_os = "linux")]
+    if hidden && !is_demo {
+        prepare_graphics(state.clone(), cx);
     }
     let mut main_window: Option<gpui::AnyWindowHandle> = None;
     let (sender, actions) = actions;
@@ -756,6 +761,31 @@ fn key_hint(endpoint: &str) -> String {
         .ok()
         .and_then(|host| credentials::get_credential(&host).ok().flatten())
         .map_or_else(|| "Enter API key".into(), |_| "Saved in keyring".into())
+}
+
+/// Sets up the GPU device and shaders that every window shares, so the first dictation or window
+/// after a hidden launch does not wait about 100 ms for them. Opening a window is GPUI's only way
+/// to do that; the dictation pill's is transparent, ignores input and closes before it shows.
+#[cfg(target_os = "linux")]
+fn prepare_graphics(state: gpui::Entity<AppState>, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_secs(1))
+            .await;
+        cx.update(|cx| {
+            // X11 would show it as an ordinary window for a moment.
+            if !cx.windows().is_empty() || cx.compositor_name() != "Wayland" {
+                return;
+            }
+            match overlay::open(state, cx) {
+                Ok(handle) => {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                }
+                Err(error) => eprintln!("typeaside: cannot prepare graphics: {error:#}"),
+            }
+        });
+    })
+    .detach();
 }
 
 fn trace(stage: &str, started: std::time::Instant) {
