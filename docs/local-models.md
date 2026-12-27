@@ -2,14 +2,14 @@
 
 Settings → Dictation lists the available models. Download several, then use **Use** to switch. The dot marks the active model; its action is **Remove**. To remove another installed model, select it first. Only one download runs at a time; a second request waits for the first. The **Speech** panel's **API key | On device** switch works before any model is installed; dictating without one reports "Download a speech model in Settings first" and does not record.
 
-| Model key             | Languages                                          | Assets   | Engine                           |
-| --------------------- | -------------------------------------------------- | -------- | -------------------------------- |
-| `parakeet-v3`         | 25 European languages                              | 486 MB   | transcribe.cpp, Q4_K_M GGUF      |
-| `parakeet-unified-en` | English                                            | 732 MB   | transcribe.cpp, Q8_0 GGUF, GPU   |
+| Model key             | Languages                                          | Assets   | Engine                                      |
+| --------------------- | -------------------------------------------------- | -------- | ------------------------------------------- |
+| `parakeet-v3`         | 25 European languages                              | 486 MB   | transcribe.cpp, Q4_K_M GGUF                 |
+| `parakeet-unified-en` | English                                            | 732 MB   | transcribe.cpp, Q8_0 GGUF, GPU              |
 | `nemotron-en`         | English                                            | 476 MB   | transcribe.cpp, Q4_K_M GGUF, streams on CPU |
-| `cohere-2`            | 14, including Arabic, Chinese, Japanese and Korean | 1,405 MB | transcribe.cpp, Q4_K_M GGUF      |
-| `cohere-2-nano`       | 14, including Arabic, Chinese, Japanese and Korean | 335 MB   | transcribe.cpp, Q4_K_M GGUF      |
-| `whisper-turbo`       | 99                                                 | 620 MB   | transcribe.cpp, Q5_K_M GGUF, GPU |
+| `cohere-2`            | 14, including Arabic, Chinese, Japanese and Korean | 1,405 MB | transcribe.cpp, Q4_K_M GGUF                 |
+| `cohere-2-nano`       | 14, including Arabic, Chinese, Japanese and Korean | 335 MB   | transcribe.cpp, Q4_K_M GGUF                 |
+| `whisper-turbo`       | 99                                                 | 620 MB   | transcribe.cpp, Q5_K_M GGUF, GPU            |
 
 Sizes use decimal MB and exclude the 1.24 MB Silero VAD downloaded alongside each model. Every asset is pinned to a Hugging Face commit with its exact byte size and SHA-256 in `src/local/assets.rs`.
 
