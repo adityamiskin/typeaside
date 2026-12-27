@@ -26,8 +26,11 @@ use std::{
 };
 
 const RELEASE_TAIL: Duration = Duration::from_millis(200);
+/// The tail when the speaker had already stopped; it covers audio the system still buffers.
+const QUIET_RELEASE_TAIL: Duration = Duration::from_millis(80);
 
 struct ReleaseTail {
+    earliest: Instant,
     deadline: Instant,
     samples: usize,
 }
@@ -35,13 +38,23 @@ struct ReleaseTail {
 impl ReleaseTail {
     fn new(now: Instant, samples: usize) -> Self {
         Self {
+            earliest: now + QUIET_RELEASE_TAIL,
             deadline: now + RELEASE_TAIL,
             samples,
         }
     }
 
-    fn ready(&self, now: Instant) -> bool {
-        now >= self.deadline
+    fn ready(&self, now: Instant, quiet: impl FnOnce() -> bool) -> bool {
+        now >= self.deadline || (now >= self.earliest && quiet())
+    }
+
+    fn wait(&self, now: Instant) -> Duration {
+        let next = if now < self.earliest {
+            self.earliest
+        } else {
+            self.deadline
+        };
+        next.saturating_duration_since(now)
     }
 }
 
@@ -692,18 +705,19 @@ fn run(
             idle_reload(&mut pending_reload, recorder.is_some(), busy.is_some())
         {
             Message::Command(Command::Reload(next))
-        } else if release_tail
-            .as_ref()
-            .is_some_and(|tail| tail.ready(Instant::now()))
-            || (release_tail.is_none()
-                && recorder.as_ref().is_some_and(AudioRecorder::limit_reached))
+        } else if release_tail.as_ref().is_some_and(|tail| {
+            tail.ready(Instant::now(), || {
+                recorder.as_ref().is_some_and(AudioRecorder::is_quiet)
+            })
+        }) || (release_tail.is_none()
+            && recorder.as_ref().is_some_and(AudioRecorder::limit_reached))
         {
             Message::Command(Command::Stop)
         } else {
             let received = if recorder.is_some() || monitor.is_some() {
                 let mut timeout = Duration::from_millis(33).saturating_sub(tick.elapsed());
                 if let Some(tail) = &release_tail {
-                    timeout = timeout.min(tail.deadline.saturating_duration_since(Instant::now()));
+                    timeout = timeout.min(tail.wait(Instant::now()));
                 }
                 rx.recv_timeout(timeout)
             } else if config.keep_microphone_ready {
@@ -1255,7 +1269,7 @@ fn run(
                         continue;
                     };
                     if let Some(tail) = &release_tail {
-                        if !tail.ready(Instant::now()) {
+                        if !tail.ready(Instant::now(), || capture.is_quiet()) {
                             continue;
                         }
                     } else {
@@ -1583,8 +1597,9 @@ mod queue_tests {
     fn release_tail_keeps_gates_on_held_samples() {
         let now = std::time::Instant::now();
         let tail = super::ReleaseTail::new(now, 1600);
-        assert!(!tail.ready(now + std::time::Duration::from_millis(199)));
-        assert!(tail.ready(now + std::time::Duration::from_millis(200)));
+        let after = |ms, quiet| tail.ready(now + Duration::from_millis(ms), || quiet);
+        assert!(!after(199, false) && after(200, false));
+        assert!(!after(79, true) && after(80, true));
         let mut audio = vec![0.0; tail.samples];
         audio.extend(vec![0.1; 3200]);
         assert_eq!(audio.len() - tail.samples, 3200);

@@ -317,6 +317,13 @@ impl AudioRecorder {
         f32::from_bits(self.level.load(Ordering::Relaxed))
     }
 
+    /// Whether the speaker has stopped, judging by the audio captured so far.
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.buffer
+            .lock()
+            .is_ok_and(|buffer| ends_quiet(&buffer, self.sample_rate))
+    }
+
     pub(crate) fn sample_count(&self) -> usize {
         self.buffer.lock().map_or(0, |buffer| {
             (buffer.len() as f64 * 16_000.0 / f64::from(self.sample_rate)).floor() as usize
@@ -359,6 +366,19 @@ impl AudioRecorder {
         };
         Ok((audio, keep_ready.then_some(self)))
     }
+}
+
+/// True when the last 200 ms stay 26 dB below the loudest moment of the last 5 s. Being relative,
+/// it ignores mic gain, and a noisy room or a long silence keeps the answer at false.
+fn ends_quiet(samples: &[f32], rate: u32) -> bool {
+    let rate = rate as usize;
+    let recent = &samples[samples.len().saturating_sub(rate * 5)..];
+    let power: Vec<f32> = recent
+        .rchunks_exact(rate / 100)
+        .map(|window| window.iter().map(|x| x * x).sum())
+        .collect();
+    let loudest = power.iter().copied().fold(0., f32::max);
+    power.len() > 20 && power[..20].iter().all(|power| *power < loudest * 0.0025)
 }
 
 fn device_id(device: &cpal::Device) -> String {
@@ -506,6 +526,21 @@ impl Realtime {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recording_ends_quiet_only_after_a_real_pause() {
+        let speech = vec![0.1; 16_000];
+        let then = |level: f32, ms: usize| {
+            let mut audio = speech.clone();
+            audio.extend(vec![level; 16 * ms]);
+            super::ends_quiet(&audio, 16_000)
+        };
+        assert!(then(0.001, 200));
+        assert!(!then(0.001, 150));
+        assert!(!then(0.02, 400));
+        assert!(!super::ends_quiet(&speech, 16_000));
+        assert!(!super::ends_quiet(&[0.; 16_000], 16_000));
+    }
+
     #[test]
     fn ready_ring_keeps_only_latest_second_and_prepends_latest_450ms() {
         let mut ring = super::PreRoll::default();
