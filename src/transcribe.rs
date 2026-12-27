@@ -14,18 +14,65 @@ pub(crate) fn has_speech(audio: &[f32]) -> bool {
         >= 0.003
 }
 
+/// Whether any 80 ms stands 8 dB above the recording's own background, as even a short quiet word
+/// does and a fan or a key click does not.
+fn hears_voice(audio: &[f32]) -> bool {
+    let levels: Vec<f32> = audio
+        .as_chunks::<320>()
+        .0
+        .iter()
+        .map(|frame| (frame.iter().map(|x| x * x).sum::<f32>() / 320.).sqrt())
+        .collect();
+    let mut sorted = levels.clone();
+    sorted.sort_by(f32::total_cmp);
+    let background = sorted
+        .get(sorted.len() / 10)
+        .map_or(0., |level| level.max(0.001));
+    levels
+        .windows(4)
+        .any(|run| run.iter().all(|level| *level >= background * 2.6))
+}
+
+/// Whisper models answer a recording of nothing with one of these.
+fn is_silence_phrase(text: &str) -> bool {
+    let words = text
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    matches!(
+        words.as_str(),
+        "thank you"
+            | "thank you very much"
+            | "thank you so much"
+            | "thank you for watching"
+            | "thanks for watching"
+            | "thanks"
+            | "okay"
+            | "ok"
+            | "bye"
+            | "bye bye"
+            | "you"
+    )
+}
+
 pub(crate) fn transcribe(config: &AppConfig, audio: &[f32], names: &[String]) -> Result<String> {
     // Half the size of WAV, which matters on high-latency uploads.
     let file = multipart::Part::bytes(encode_flac(audio)?)
         .file_name("dictation.flac")
         .mime_str("audio/flac")?;
-    request(
+    let text = request(
         config,
         file,
         &endpoint_key(&config.stt.base_url)?,
         names,
         Duration::from_secs(30),
-    )
+    )?;
+    if is_silence_phrase(&text) && !hears_voice(audio) {
+        return Ok(String::new());
+    }
+    Ok(text)
 }
 
 pub fn transcribe_file(config: &AppConfig, path: &Path) -> Result<String> {
@@ -203,4 +250,23 @@ pub(crate) fn decode_wav(wav: &[u8]) -> Result<Vec<f32>> {
         .iter()
         .map(|sample| f32::from(i16::from_le_bytes([sample[0], sample[1]])) / f32::from(i16::MAX))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_invented_phrases_over_silence_are_dropped() {
+        let hiss = |i: usize| if i.is_multiple_of(2) { 0.02 } else { -0.02 };
+        let quiet: Vec<f32> = (0..32_000).map(hiss).collect();
+        let mut spoken = quiet.clone();
+        for sample in &mut spoken[16_000..19_200] {
+            *sample *= 5.;
+        }
+        assert!(!hears_voice(&quiet));
+        assert!(hears_voice(&spoken));
+        assert!(is_silence_phrase(" Thank you. ") && is_silence_phrase("Bye-bye!"));
+        assert!(!is_silence_phrase("Thank you, Priya.") && !is_silence_phrase(""));
+    }
 }
