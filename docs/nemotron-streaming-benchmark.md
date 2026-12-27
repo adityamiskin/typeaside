@@ -10,10 +10,10 @@ Nemotron English ships as an opt-in model from this benchmark. Nemotron 3.5 was 
 
 The catalog pins model, LICENSE and NOTICE downloads to HF commits and verifies their sizes and SHA-256. The selected language passes through per-request `RunOptions`. Exact advertised languages take priority, then a short code resolves to the first advertised matching locale: `en` becomes `en-US` for 3.5. Its prompt dictionary supports the short alias, but its advertised `general.languages` list contains full locales only. The old exact-only filter silently selected Auto; those 3.5 measurements are excluded from the English results. Parakeet v3 remains the configuration default.
 
-| Asset | Q4_K_M bytes | Q8_0 bytes, not benchmarked | HF commit |
-| --- | ---: | ---: | --- |
-| Nemotron EN | 475,436,032 | 729,650,176 | `7df420cc3fb915a3b334560dac712af44fc41ef5` |
-| Nemotron 3.5 | 495,831,520 | 751,094,240 | `53ce288f69326b415aeef030cfcb02a08a8096dd` |
+| Asset        | Q4_K_M bytes | Q8_0 bytes, not benchmarked | HF commit                                  |
+| ------------ | -----------: | --------------------------: | ------------------------------------------ |
+| Nemotron EN  |  475,436,032 |                 729,650,176 | `7df420cc3fb915a3b334560dac712af44fc41ef5` |
+| Nemotron 3.5 |  495,831,520 |                 751,094,240 | `53ce288f69326b415aeef030cfcb02a08a8096dd` |
 
 The exact Q4 hashes live in `src/local/assets.rs`. Q8 hashes from the same HF API snapshots: EN `90d8c89714cd31efc88be62a40c6b2bea57e0cc2063af1ffe2c28f1a228ca110`; 3.5 `b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c`.
 
@@ -41,41 +41,41 @@ The pinned [3.5 model card](https://huggingface.co/handy-computer/nemotron-3.5-a
 
 All cells have n=5 scored warm runs. Release-to-delivery ms, median / p90; 1040 ms lookahead for both Nemotron models.
 
-| Model / device | 5 s | 10 s | 30 s | 30 s shortened quiet |
-| --- | ---: | ---: | ---: | ---: |
-| Parakeet v3, CPU offline | 385 / 392 | 536 / 548 | 1,231 / 1,262 | 1,203 / 1,217 |
-| Nemotron EN, CPU stream | 263 / 264 | 279 / 282 | 282 / 295 | 281 / 296 |
-| Nemotron 3.5 en, CPU stream | 261 / 262 | 289 / 292 | 312 / 325 | 269 / 291 |
-| Nemotron EN, Radeon stream | 288 / 367 | 308 / 320 | 314 / 344 | 310 / 459 |
+| Model / device              |       5 s |      10 s |          30 s | 30 s shortened quiet |
+| --------------------------- | --------: | --------: | ------------: | -------------------: |
+| Parakeet v3, CPU offline    | 385 / 392 | 536 / 548 | 1,231 / 1,262 |        1,203 / 1,217 |
+| Nemotron EN, CPU stream     | 263 / 264 | 279 / 282 |     282 / 295 |            281 / 296 |
+| Nemotron 3.5 en, CPU stream | 261 / 262 | 289 / 292 |     312 / 325 |            269 / 291 |
+| Nemotron EN, Radeon stream  | 288 / 367 | 308 / 320 |     314 / 344 |            310 / 459 |
 
 Word error rate, mean across five scored transcripts (min–max), in percent. The reference word counts are 15 / 28 / 72 / 72.
 
-| Model / device | 5 s | 10 s | 30 s | 30 s shortened quiet |
-| --- | ---: | ---: | ---: | ---: |
-| Parakeet v3, CPU offline | 0.00 (0.00–0.00) | 3.57 (3.57–3.57) | 5.28 (4.17–5.56) | 5.00 (4.17–5.56) |
-| Nemotron EN, CPU stream | 0.00 (0.00–0.00) | 0.00 (0.00–0.00) | 6.11 (4.17–6.94) | 6.39 (4.17–8.33) |
-| Nemotron 3.5 en, CPU stream | 0.00 (0.00–0.00) | 6.43 (3.57–7.14) | 6.94 (6.94–6.94) | 6.94 (6.94–6.94) |
-| Nemotron EN, Radeon stream | 1.33 (0.00–6.67) | 0.00 (0.00–0.00) | 5.00 (4.17–5.56) | 5.28 (4.17–6.94) |
+| Model / device              |              5 s |             10 s |             30 s | 30 s shortened quiet |
+| --------------------------- | ---------------: | ---------------: | ---------------: | -------------------: |
+| Parakeet v3, CPU offline    | 0.00 (0.00–0.00) | 3.57 (3.57–3.57) | 5.28 (4.17–5.56) |     5.00 (4.17–5.56) |
+| Nemotron EN, CPU stream     | 0.00 (0.00–0.00) | 0.00 (0.00–0.00) | 6.11 (4.17–6.94) |     6.39 (4.17–8.33) |
+| Nemotron 3.5 en, CPU stream | 0.00 (0.00–0.00) | 6.43 (3.57–7.14) | 6.94 (6.94–6.94) |     6.94 (6.94–6.94) |
+| Nemotron EN, Radeon stream  | 1.33 (0.00–6.67) | 0.00 (0.00–0.00) | 5.00 (4.17–5.56) |     5.28 (4.17–6.94) |
 
 ## CPU and memory
 
 Total app-family CPU-seconds per clip, median / p90. This includes capture and release; GPU execution time is not CPU time.
 
-| Model / device | 5 s | 10 s | 30 s | 30 s shortened quiet |
-| --- | ---: | ---: | ---: | ---: |
-| Parakeet v3, CPU offline | 1.81 / 1.85 | 3.25 / 3.36 | 10.13 / 10.22 | 10.00 / 10.03 |
-| Nemotron EN, CPU stream | 3.44 / 3.64 | 5.85 / 5.96 | 15.83 / 16.12 | 15.38 / 15.52 |
-| Nemotron 3.5 en, CPU stream | 4.19 / 4.24 | 7.45 / 7.89 | 24.70 / 25.04 | 15.86 / 16.53 |
-| Nemotron EN, Radeon stream | 0.87 / 0.94 | 1.52 / 1.57 | 4.05 / 4.14 | 1.92 / 2.05 |
+| Model / device              |         5 s |        10 s |          30 s | 30 s shortened quiet |
+| --------------------------- | ----------: | ----------: | ------------: | -------------------: |
+| Parakeet v3, CPU offline    | 1.81 / 1.85 | 3.25 / 3.36 | 10.13 / 10.22 |        10.00 / 10.03 |
+| Nemotron EN, CPU stream     | 3.44 / 3.64 | 5.85 / 5.96 | 15.83 / 16.12 |        15.38 / 15.52 |
+| Nemotron 3.5 en, CPU stream | 4.19 / 4.24 | 7.45 / 7.89 | 24.70 / 25.04 |        15.86 / 16.53 |
+| Nemotron EN, Radeon stream  | 0.87 / 0.94 | 1.52 / 1.57 |   4.05 / 4.14 |          1.92 / 2.05 |
 
 30 s resource detail. PSS values are MiB. CPU percentages refer to one logical core, not all 16 CPUs.
 
-| Model / device | Recording CPU s, median | Release CPU s, median | Held CPU %, median | Feed wall RTF, median / p90 | Worker PSS loaded / sampled peak / after, median |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Parakeet v3, CPU offline | 2.50 | 7.59 | 8.1 | declined | 875 / 968 / 901 |
-| Nemotron EN, CPU stream | 15.23 | 0.59 | 49.6 | 0.059 / 0.061 | 817 / 885 / 885 |
-| Nemotron 3.5 en, CPU stream | 23.86 | 0.81 | 77.7 | 0.092 / 0.094 | 935 / 953 / 953 |
-| Nemotron EN, Radeon stream | 3.95 | 0.10 | 12.9 | 0.093 / 0.095 | 111 / 116 / 108 |
+| Model / device              | Recording CPU s, median | Release CPU s, median | Held CPU %, median | Feed wall RTF, median / p90 | Worker PSS loaded / sampled peak / after, median |
+| --------------------------- | ----------------------: | --------------------: | -----------------: | --------------------------: | -----------------------------------------------: |
+| Parakeet v3, CPU offline    |                    2.50 |                  7.59 |                8.1 |                    declined |                                  875 / 968 / 901 |
+| Nemotron EN, CPU stream     |                   15.23 |                  0.59 |               49.6 |               0.059 / 0.061 |                                  817 / 885 / 885 |
+| Nemotron 3.5 en, CPU stream |                   23.86 |                  0.81 |               77.7 |               0.092 / 0.094 |                                  935 / 953 / 953 |
+| Nemotron EN, Radeon stream  |                    3.95 |                  0.10 |               12.9 |               0.093 / 0.095 |                                  111 / 116 / 108 |
 
 Every model recorded **0.00 worker CPU-seconds over ten seconds loaded idle**, at 10 ms kernel tick resolution. The app-family idle deltas were 0.02–0.06 CPU-seconds over ten seconds, mostly UI/housekeeping. Both cache-aware CPU models keep up with real-time capture on this machine. For 30 s, EN moves 15.23 CPU-seconds before release; 3.5 moves 23.86 CPU-seconds before release. Total CPU rises about 56% / 144% over the offline baseline. CPU-seconds are not a battery-energy measurement.
 
@@ -89,12 +89,12 @@ Runs are blocked by model/device in the table order, not interleaved. Thermal dr
 
 The shortened-quiet control has one excluded warmup and **n=1 scored** run per setting. These are tuning probes, not five-sample latency estimates:
 
-| CPU model | Lookahead | Release-to-text ms | Total CPU s | WER |
-| --- | ---: | ---: | ---: | ---: |
-| EN | 1040 ms | 260 | 15.29 | 6.94% |
-| EN | 480 ms | 284 | 19.95 | 4.17% |
-| 3.5, explicit English | 1040 ms | 288 | 18.79 | 6.94% |
-| 3.5, explicit English | 480 ms | 294 | 23.86 | 6.94% |
+| CPU model             | Lookahead | Release-to-text ms | Total CPU s |   WER |
+| --------------------- | --------: | -----------------: | ----------: | ----: |
+| EN                    |   1040 ms |                260 |       15.29 | 6.94% |
+| EN                    |    480 ms |                284 |       19.95 | 4.17% |
+| 3.5, explicit English |   1040 ms |                288 |       18.79 | 6.94% |
+| 3.5, explicit English |    480 ms |                294 |       23.86 | 6.94% |
 
 The CPU increases are 30.5% / 27.0%. EN's 480 ms corpus replay improves only one word edit; 3.5's worsens eleven. EN's 1040 ms control also appended a trailing “and”; its absence at 480 ms is not a guarantee, since capture alignment varies and the five-sample main controls also expose occasional additions. The 480 ms 3.5 control loses sentence punctuation. Keep the selected 1040 ms setting rather than spending more CPU for these mixed quality results.
 
@@ -102,15 +102,15 @@ The CPU increases are 30.5% / 27.0%. EN's 480 ms corpus replay improves only one
 
 All rows use the same 1,266 reference words. One replay per manifest entry, Q4_K_M, CPU. “Offline” includes the existing VAD/chunking path. Parakeet's stream request deliberately declines and falls back offline. Each Nemotron streamed row uses streamed text for **77/77 entries**, without offline fallback.
 
-| Model / path | Lookahead | Word edits | Micro-WER | Macro-WER |
-| --- | ---: | ---: | ---: | ---: |
-| Parakeet v3 offline | n/a | 45 | 3.55% | 4.17% |
-| Nemotron EN stream | 1040 ms | 62 | 4.90% | 5.46% |
-| Nemotron EN stream | 480 ms | 61 | 4.82% | 5.26% |
-| Nemotron EN offline | model default | 64 | 5.06% | 5.63% |
-| Nemotron 3.5 English stream | 1040 ms | 66 | 5.21% | 5.39% |
-| Nemotron 3.5 English stream | 480 ms | 77 | 6.08% | 5.76% |
-| Nemotron 3.5 English offline | model default | 71 | 5.61% | 6.10% |
+| Model / path                 |     Lookahead | Word edits | Micro-WER | Macro-WER |
+| ---------------------------- | ------------: | ---------: | --------: | --------: |
+| Parakeet v3 offline          |           n/a |         45 |     3.55% |     4.17% |
+| Nemotron EN stream           |       1040 ms |         62 |     4.90% |     5.46% |
+| Nemotron EN stream           |        480 ms |         61 |     4.82% |     5.26% |
+| Nemotron EN offline          | model default |         64 |     5.06% |     5.63% |
+| Nemotron 3.5 English stream  |       1040 ms |         66 |     5.21% |     5.39% |
+| Nemotron 3.5 English stream  |        480 ms |         77 |     6.08% |     5.76% |
+| Nemotron 3.5 English offline | model default |         71 |     5.61% |     6.10% |
 
 The baseline exactly reproduces the segmentation report's 45 edits / 1,266 words, 3.55% micro-WER. At the chosen lookahead, EN improves 7 entries, worsens 17 and ties 53 against Parakeet; 3.5 improves 4, worsens 18 and ties 55. Among comparisons with identical normalized words, 33 EN / 28 3.5 outputs differ in punctuation or casing. Entries are not all independent; do not interpret these counts as a broad population accuracy estimate.
 
