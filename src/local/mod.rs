@@ -335,10 +335,13 @@ impl Worker {
         Ok(())
     }
     fn transcribe(&mut self, audio: &[f32]) -> Result<String> {
-        let timeout = 30 + (audio.len() as u64).div_ceil(16_000) * 2;
         self.send(Job::Transcribe(audio.to_vec()))?;
-        self.response(Duration::from_secs(timeout))
+        self.response(transcription_timeout(audio.len()))
     }
+}
+
+fn transcription_timeout(samples: usize) -> Duration {
+    Duration::from_secs(30 + (samples as u64).div_ceil(16_000) * 2)
 }
 
 const TRANSCRIBE: u8 = 0;
@@ -385,29 +388,51 @@ impl Job {
         }
         Ok(())
     }
-}
 
-fn read_job(input: &mut impl Read) -> Result<Option<(u8, Vec<f32>)>> {
-    let mut tag = [0];
-    if input.read_exact(&mut tag).is_err() {
-        return Ok(None);
+    /// `None` once the app has closed the pipe.
+    fn read(input: &mut impl Read) -> Result<Option<Self>> {
+        let mut tag = [0];
+        if input.read_exact(&mut tag).is_err() {
+            return Ok(None);
+        }
+        let mut size = || -> Result<usize> {
+            let mut size = [0; 8];
+            input.read_exact(&mut size)?;
+            Ok(usize::try_from(u64::from_le_bytes(size))?)
+        };
+        Ok(Some(match tag[0] {
+            BEGIN => Self::Begin,
+            END => Self::End,
+            CANCEL => Self::Cancel,
+            WARM_CLEANUP => Self::WarmCleanup,
+            CLEAN => {
+                let size = size()?;
+                ensure!(size <= 1024 * 1024, "Cleanup request too large");
+                let mut bytes = vec![0; size];
+                input.read_exact(&mut bytes)?;
+                let (text, settings) = serde_json::from_slice(&bytes)?;
+                Self::Clean(text, settings)
+            }
+            tag @ (TRANSCRIBE | FEED) => {
+                let size = size()?;
+                ensure!(size <= 16_000 * 60 * 60, "Recording exceeds one hour");
+                let mut bytes = vec![0; size * 4];
+                input.read_exact(&mut bytes)?;
+                let samples = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| f32::from_le_bytes(*b))
+                    .collect();
+                if tag == FEED {
+                    Self::Feed(samples)
+                } else {
+                    Self::Transcribe(samples)
+                }
+            }
+            tag => anyhow::bail!("Unknown message {tag}"),
+        }))
     }
-    if !matches!(tag[0], TRANSCRIBE | FEED) {
-        return Ok(Some((tag[0], Vec::new())));
-    }
-    let mut len = [0; 8];
-    input.read_exact(&mut len)?;
-    let len = usize::try_from(u64::from_le_bytes(len))?;
-    ensure!(len <= 16_000 * 60 * 60, "Recording exceeds one hour");
-    let mut bytes = vec![0; len * 4];
-    input.read_exact(&mut bytes)?;
-    let samples = bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect();
-    Ok(Some((tag[0], samples)))
 }
 
 type Reply = mpsc::SyncSender<std::result::Result<String, String>>;
@@ -437,6 +462,7 @@ fn sender() -> &'static mpsc::Sender<Request> {
         std::thread::spawn(move || {
             let mut worker: Option<Worker> = None;
             let mut streaming = false;
+            let mut fed = 0;
             // A dictation stream cannot be interrupted, so meeting segments wait for it to end.
             let mut deferred = Vec::new();
             let mut idle = crate::config::LocalUnload::default().after();
@@ -473,11 +499,13 @@ fn sender() -> &'static mpsc::Sender<Request> {
                         transcribe(&mut worker, speech, audio, reply);
                     }
                     Ok(Request::Begin(speech)) => {
+                        fed = 0;
                         streaming = ensure(&mut worker, Some(speech))
                             .and_then(|worker| worker.send(Job::Begin))
                             .is_ok();
                     }
                     Ok(Request::Feed(audio)) => {
+                        fed += audio.len();
                         if streaming && let Some(worker) = &worker {
                             let _ = worker.send(Job::Feed(audio));
                         }
@@ -485,7 +513,7 @@ fn sender() -> &'static mpsc::Sender<Request> {
                     Ok(Request::End(reply)) => {
                         let result = match worker.as_ref().filter(|_| streaming).map(|live| {
                             live.send(Job::End)
-                                .and_then(|()| live.answer(Duration::from_secs(30)))
+                                .and_then(|()| live.answer(transcription_timeout(fed)))
                         }) {
                             Some(Ok(answer)) => answer,
                             // The worker is gone or still mid-stream, out of step with its answers.
@@ -749,13 +777,26 @@ pub fn worker_main() -> Result<()> {
         serde_json::to_string(&Ok::<_, String>("ready"))?
     )?;
     output.flush()?;
-    let mut input = std::io::stdin().lock();
-    while let Some((tag, samples)) = read_job(&mut input)? {
-        let result = match (tag, &mut speech) {
-            (TRANSCRIBE, Some((model, vad))) => Some(transcribe_speech(model, vad, &samples)),
-            (BEGIN, Some((model, _))) => stream(model, &mut input, &mut cleanup, &mut output),
-            (CLEAN, _) => Some(cleanup_job(&mut input, &mut cleanup)),
-            (WARM_CLEANUP, _) => {
+    // Read ahead, so a stream can see what is already waiting before it starts slow work.
+    let (sender, jobs) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut input = std::io::stdin().lock();
+        while let Some(job) = Job::read(&mut input).transpose() {
+            if sender.send(job).is_err() {
+                break;
+            }
+        }
+    });
+    while let Ok(job) = jobs.recv() {
+        let result = match (job?, &mut speech) {
+            (Job::Transcribe(samples), Some((model, vad))) => {
+                Some(transcribe_speech(model, vad, &samples))
+            }
+            (Job::Begin, Some((model, vad))) => {
+                stream(model, vad, &jobs, &mut cleanup, &mut output)
+            }
+            (Job::Clean(text, settings), _) => Some(clean_job(&text, settings, &mut cleanup)),
+            (Job::WarmCleanup, _) => {
                 warm_cleanup(&mut cleanup);
                 None
             }
@@ -816,63 +857,148 @@ fn warm_cleanup(model: &mut Option<cleanup::Model>) {
     }
 }
 
-fn cleanup_job(input: &mut impl Read, model: &mut Option<cleanup::Model>) -> Result<String> {
-    let mut size = [0; 8];
-    input.read_exact(&mut size)?;
-    let size = usize::try_from(u64::from_le_bytes(size))?;
-    ensure!(size <= 1024 * 1024, "Cleanup request too large");
-    let mut bytes = vec![0; size];
-    input.read_exact(&mut bytes)?;
-    let (text, settings): (String, CleanupSettings) = serde_json::from_slice(&bytes)?;
+fn clean_job(
+    text: &str,
+    settings: CleanupSettings,
+    model: &mut Option<cleanup::Model>,
+) -> Result<String> {
     if model.is_none() {
         *model = Some(cleanup::Model::load()?);
     }
     model
         .as_ref()
         .context("Missing cleanup model")?
-        .clean(&text, settings)
+        .clean(text, settings)
 }
 
 /// Runs one stream to its end; `None` when it was cancelled and owes no answer.
 fn stream(
     model: &mut gguf::Model,
-    input: &mut impl Read,
+    vad: &mut vad::Vad,
+    jobs: &mpsc::Receiver<Result<Job>>,
     cleanup: &mut Option<cleanup::Model>,
     output: &mut impl Write,
 ) -> Option<Result<String>> {
-    let mut next = || -> Result<gguf::StreamInput> {
+    // Without `wait`, `None` means nothing has arrived yet.
+    let mut next = |wait: bool| -> Result<Option<gguf::StreamInput>> {
         loop {
-            return Ok(match read_job(input)? {
-                Some((FEED, samples)) => gguf::StreamInput::Feed(samples),
-                Some((END, _)) => gguf::StreamInput::End,
-                Some((CANCEL, _)) => gguf::StreamInput::Cancel,
+            let job = if wait {
+                jobs.recv()?
+            } else {
+                match jobs.try_recv() {
+                    Ok(job) => job,
+                    Err(mpsc::TryRecvError::Empty) => return Ok(None),
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            return Ok(Some(match job? {
+                Job::Feed(samples) => gguf::StreamInput::Feed(samples),
+                Job::End => gguf::StreamInput::End,
+                Job::Cancel => gguf::StreamInput::Cancel,
                 // The next capture may already be streaming when the previous dictation cleans up.
-                Some((CLEAN, _)) => {
-                    let result = cleanup_job(input, cleanup).map_err(|e| e.to_string());
+                Job::Clean(text, settings) => {
+                    let result = clean_job(&text, settings, cleanup).map_err(|e| e.to_string());
                     writeln!(output, "{}", serde_json::to_string(&result)?)?;
                     output.flush()?;
                     continue;
                 }
-                Some((WARM_CLEANUP, _)) => {
+                Job::WarmCleanup => {
                     warm_cleanup(cleanup);
                     continue;
                 }
-                _ => anyhow::bail!("Stream interrupted"),
-            });
+                Job::Transcribe(_) | Job::Begin => anyhow::bail!("Stream interrupted"),
+            }));
         }
     };
     if model.streams() {
-        model.stream(next).transpose()
+        model
+            .stream(|| next(true)?.context("stream ended"))
+            .transpose()
     } else {
-        loop {
-            match next() {
-                Ok(gguf::StreamInput::Feed(_)) => {}
-                Ok(gguf::StreamInput::End) => {
-                    break Some(Err(anyhow::anyhow!("This model does not stream here")));
+        transcribe_live(model, vad, next).transpose()
+    }
+}
+
+/// The longest a slow computer works on speech that may still continue, since a release waits
+/// for it.
+const AHEAD: Duration = Duration::from_secs(1);
+
+/// Transcribes the chunks `transcribe_speech` would, each as soon as its bounds are settled, so
+/// little is left at release. `None` when it was cancelled.
+fn transcribe_live(
+    model: &mut gguf::Model,
+    vad: &mut vad::Vad,
+    mut next: impl FnMut(bool) -> Result<Option<gguf::StreamInput>>,
+) -> Result<Option<String>> {
+    let mut live = vad.live();
+    let mut samples = Vec::new();
+    let mut done: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    let mut per_sample = Duration::ZERO;
+    let mut idle = true;
+    let mut ended = false;
+    let mut failed = None;
+    loop {
+        let heard = samples.len();
+        let mut input = next(idle)?;
+        while let Some(received) = input {
+            match received {
+                gguf::StreamInput::Feed(audio) => samples.extend(audio),
+                gguf::StreamInput::Cancel => return Ok(None),
+                gguf::StreamInput::End => {
+                    ended = true;
+                    break;
                 }
-                Ok(gguf::StreamInput::Cancel) => break None,
-                Err(error) => break Some(Err(error)),
             }
+            input = next(false)?;
+        }
+        idle = true;
+        // The app reads an answer only after the end, so an error waits for it too.
+        if failed.is_none() {
+            let step = (|| -> Result<bool> {
+                let mut chunks = live.settled(&samples[heard..])?;
+                if ended {
+                    chunks = live.finish(&samples)?;
+                }
+                let same = done
+                    .iter()
+                    .zip(&chunks)
+                    .take_while(|((range, _), chunk)| range == *chunk)
+                    .count();
+                // Speech resumed after the last pause, so that chunk grew.
+                if ended || chunks.len() > same {
+                    done.truncate(same);
+                }
+                let last = chunks.len();
+                for (index, chunk) in chunks.into_iter().enumerate().skip(done.len()) {
+                    let may_grow = !ended && index + 1 == last;
+                    if may_grow && per_sample * chunk.len() as u32 > AHEAD {
+                        break;
+                    }
+                    let started = std::time::Instant::now();
+                    let text = model.transcribe(&samples[chunk.clone()])?;
+                    per_sample = started.elapsed() / chunk.len().max(1) as u32;
+                    done.push((chunk, text.trim().to_owned()));
+                    if !ended {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            })();
+            match step {
+                Ok(finished) => idle = finished,
+                Err(error) => failed = Some(error),
+            }
+        }
+        if ended {
+            if let Some(error) = failed {
+                return Err(error);
+            }
+            let texts: Vec<_> = done
+                .into_iter()
+                .map(|(_, text)| text)
+                .filter(|text| !text.is_empty())
+                .collect();
+            return Ok(Some(texts.join(" ")));
         }
     }
 }
