@@ -82,6 +82,7 @@ gpui-pre = { path = "vendor/gpui-pre" }
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
 keyring = { path = "vendor/keyring" }
 gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
+transcribe-cpp-sys = { path = "vendor/transcribe-cpp-sys" }
 
 [profile.dev]
 debug = "line-tables-only"
