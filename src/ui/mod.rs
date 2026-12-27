@@ -341,6 +341,11 @@ fn start_ui(
         onboarding_raw: None,
         onboarding_transcript: None,
     });
+    if !is_demo {
+        cx.background_executor()
+            .spawn(async { typeaside::local::remove_outdated() })
+            .detach();
+    }
     if !is_demo
         && typeaside::local::CleanupModel::remove_previous()
         && state.read(cx).config.local_editing()
