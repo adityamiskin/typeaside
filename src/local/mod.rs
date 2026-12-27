@@ -77,6 +77,45 @@ fn inventory_assets(dir: &Path, names: impl Iterator<Item = &'static str>) -> Re
     Ok(serde_json::to_string(&entries)?)
 }
 
+/// Deletes what older versions left behind: retired models, the ONNX runtime, and files an
+/// installed model no longer uses.
+pub fn remove_outdated() {
+    if let Ok(models) = models_directory() {
+        remove_outdated_in(&models);
+    }
+}
+
+fn remove_outdated_in(models: &Path) {
+    for retired in [
+        "runtime",
+        "bark-3",
+        "bark-3-clean",
+        "bark-3-plus",
+        "cohere",
+        "moonshine-base",
+        "parakeet-v2",
+    ] {
+        let _ = fs::remove_dir_all(models.join(retired));
+    }
+    for model in ModelId::ALL {
+        let dir = models.join(model.key());
+        if !model.installed_in(&dir) {
+            continue;
+        }
+        for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let used = model
+                .assets()
+                .iter()
+                .map(|asset| asset.name)
+                .chain([SILERO_VAD.name, "installed"])
+                .any(|name| file.file_name() == name);
+            if !used {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+    }
+}
+
 pub fn installed() -> bool {
     ModelId::ALL.into_iter().any(ModelId::installed)
 }
@@ -835,5 +874,38 @@ fn stream(
                 Err(error) => break Some(Err(error)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outdated_files_go_and_everything_in_use_stays() {
+        let models = std::env::temp_dir().join(format!("typeaside-models-{}", std::process::id()));
+        let write = |path: &str| {
+            let path = models.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        };
+        let asset = ModelId::ParakeetV3.assets()[0].name;
+        for file in [asset, SILERO_VAD.name, "vocab.txt"] {
+            write(&format!("parakeet-v3/{file}"));
+        }
+        let current = models.join("parakeet-v3");
+        let inventory = inventory(ModelId::ParakeetV3, &current).unwrap();
+        fs::write(current.join("installed"), inventory).unwrap();
+        write("runtime/libonnxruntime.so");
+        write("whisper-turbo/half-downloaded.part");
+        write("word-fixer/model.onnx");
+
+        remove_outdated_in(&models);
+
+        assert!(ModelId::ParakeetV3.installed_in(&current));
+        assert!(!current.join("vocab.txt").exists() && !models.join("runtime").exists());
+        assert!(models.join("whisper-turbo/half-downloaded.part").exists());
+        assert!(models.join("word-fixer/model.onnx").exists());
+        fs::remove_dir_all(models).unwrap();
     }
 }

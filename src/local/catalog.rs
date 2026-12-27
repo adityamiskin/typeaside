@@ -1,7 +1,11 @@
 use super::{AVAILABLE, assets::Asset, inventory};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf, str::FromStr};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    str::FromStr,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -80,13 +84,13 @@ impl ModelId {
         Ok(super::models_directory()?.join(self.key()))
     }
     pub fn installed(self) -> bool {
-        AVAILABLE
-            && self.directory().is_ok_and(|dir| {
-                fs::read_to_string(dir.join("installed"))
-                    .ok()
-                    .zip(inventory(self, &dir).ok())
-                    .is_some_and(|(saved, current)| saved == current)
-            })
+        AVAILABLE && self.directory().is_ok_and(|dir| self.installed_in(&dir))
+    }
+    pub(super) fn installed_in(self, dir: &Path) -> bool {
+        fs::read_to_string(dir.join("installed"))
+            .ok()
+            .zip(inventory(self, dir).ok())
+            .is_some_and(|(saved, current)| saved == current)
     }
     pub fn available(self) -> Option<Self> {
         std::iter::once(self)
