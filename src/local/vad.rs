@@ -50,8 +50,10 @@ pub(super) struct Live<'a> {
 impl Live<'_> {
     /// The chunks more audio cannot change, unless speech resumes after the last one.
     pub fn settled(&mut self, audio: &[f32]) -> Result<Vec<Range<usize>>> {
-        self.probabilities
-            .extend(self.session.stream_feed(audio)?.probs);
+        if !audio.is_empty() {
+            self.probabilities
+                .extend(self.session.stream_feed(audio)?.probs);
+        }
         let len = self.probabilities.len() * FRAME;
         let speech = segments(&self.probabilities, len);
         let mut chunks = chunks(&speech, &self.probabilities, len);
