@@ -714,7 +714,9 @@ pub fn worker_main() -> Result<()> {
     while let Some((tag, samples)) = read_job(&mut input)? {
         let result = match (tag, &mut speech) {
             (TRANSCRIBE, Some((model, vad))) => Some(transcribe_speech(model, vad, &samples)),
-            (BEGIN, Some((model, _))) => stream(model, &mut input, &mut cleanup, &mut output),
+            (BEGIN, Some((model, vad))) => {
+                stream(model, vad, &mut input, &mut cleanup, &mut output)
+            }
             (CLEAN, _) => Some(cleanup_job(&mut input, &mut cleanup)),
             (WARM_CLEANUP, _) => {
                 warm_cleanup(&mut cleanup);
@@ -797,11 +799,12 @@ fn cleanup_job(input: &mut impl Read, model: &mut Option<cleanup::Model>) -> Res
 /// Runs one stream to its end; `None` when it was cancelled and owes no answer.
 fn stream(
     model: &mut gguf::Model,
+    vad: &mut vad::Vad,
     input: &mut impl Read,
     cleanup: &mut Option<cleanup::Model>,
     output: &mut impl Write,
 ) -> Option<Result<String>> {
-    let mut next = || -> Result<gguf::StreamInput> {
+    let next = || -> Result<gguf::StreamInput> {
         loop {
             return Ok(match read_job(input)? {
                 Some((FEED, samples)) => gguf::StreamInput::Feed(samples),
@@ -825,15 +828,54 @@ fn stream(
     if model.streams() {
         model.stream(next).transpose()
     } else {
-        loop {
-            match next() {
-                Ok(gguf::StreamInput::Feed(_)) => {}
-                Ok(gguf::StreamInput::End) => {
-                    break Some(Err(anyhow::anyhow!("This model does not stream here")));
-                }
-                Ok(gguf::StreamInput::Cancel) => break None,
-                Err(error) => break Some(Err(error)),
+        transcribe_live(model, vad, next).transpose()
+    }
+}
+
+/// Transcribes the chunks `transcribe_speech` would, each as soon as its bounds are settled, so
+/// little is left at release. `None` when it was cancelled.
+fn transcribe_live(
+    model: &mut gguf::Model,
+    vad: &mut vad::Vad,
+    mut next: impl FnMut() -> Result<gguf::StreamInput>,
+) -> Result<Option<String>> {
+    let mut live = vad.live();
+    let mut samples = Vec::new();
+    let mut done: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    loop {
+        let (chunks, ended) = match next()? {
+            gguf::StreamInput::Feed(audio) => {
+                samples.extend_from_slice(&audio);
+                (live.settled(&audio)?, false)
             }
+            gguf::StreamInput::Cancel => return Ok(None),
+            gguf::StreamInput::End => (live.finish(&samples)?, true),
+        };
+        let same = done
+            .iter()
+            .zip(&chunks)
+            .take_while(|((range, _), chunk)| range == *chunk)
+            .count();
+        // Speech resumed after the last pause, so that chunk grew.
+        if ended || chunks.len() > same {
+            done.truncate(same);
+        }
+        for chunk in chunks.into_iter().skip(done.len()) {
+            let text = model.transcribe(&samples[chunk.clone()])?;
+            done.push((chunk, text.trim().to_owned()));
+        }
+        if ended {
+            if std::env::var_os("TYPEASIDE_TRACE").is_some_and(|value| value == "1") {
+                eprintln!("typeaside: live reused {same} of {} chunks", done.len());
+            }
+            let texts: Vec<_> = done.into_iter().map(|(_, text)| text).collect();
+            return Ok(Some(
+                texts
+                    .into_iter()
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ));
         }
     }
 }

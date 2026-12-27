@@ -24,11 +24,49 @@ impl Vad {
         })
     }
 
+    pub fn live(&mut self) -> Live<'_> {
+        self.session.stream_reset();
+        Live {
+            session: &mut self.session,
+            probabilities: Vec::new(),
+        }
+    }
+
     pub fn chunks(&mut self, samples: &[f32]) -> Result<Vec<Range<usize>>> {
         let result = self.session.run(samples, &VadOptions::default())?;
         Ok(chunks(
             &segments(&result.probs, samples.len()),
             &result.probs,
+            samples.len(),
+        ))
+    }
+}
+
+/// Voice activity over audio that is still being recorded.
+pub(super) struct Live<'a> {
+    session: &'a mut VadSession,
+    probabilities: Vec<f32>,
+}
+impl Live<'_> {
+    /// The chunks more audio cannot change, unless speech resumes after the last one.
+    pub fn settled(&mut self, audio: &[f32]) -> Result<Vec<Range<usize>>> {
+        self.probabilities
+            .extend(self.session.stream_feed(audio)?.probs);
+        let len = self.probabilities.len() * FRAME;
+        let speech = segments(&self.probabilities, len);
+        let mut chunks = chunks(&speech, &self.probabilities, len);
+        if speech.last().is_some_and(|last| last.end + PAD > len) {
+            chunks.pop();
+        }
+        Ok(chunks)
+    }
+
+    pub fn finish(&mut self, samples: &[f32]) -> Result<Vec<Range<usize>>> {
+        self.probabilities
+            .extend(self.session.stream_flush()?.probs);
+        Ok(chunks(
+            &segments(&self.probabilities, samples.len()),
+            &self.probabilities,
             samples.len(),
         ))
     }
