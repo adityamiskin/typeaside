@@ -773,7 +773,8 @@ fn prepare_graphics(state: gpui::Entity<AppState>, cx: &mut App) {
             .timer(std::time::Duration::from_secs(1))
             .await;
         cx.update(|cx| {
-            if !cx.windows().is_empty() {
+            // X11 would show it as an ordinary window for a moment.
+            if !cx.windows().is_empty() || cx.compositor_name() != "Wayland" {
                 return;
             }
             match overlay::open(state, cx) {
