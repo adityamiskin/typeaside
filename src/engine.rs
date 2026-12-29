@@ -604,6 +604,7 @@ fn run(
     let mut ready_check = Instant::now() - READY_CHECK;
     let mut ready_error = String::new();
     let mut release_tail: Option<ReleaseTail> = None;
+    let mut cut_short = false;
     let mut stream = None;
     let mut generation = 0u64;
     let mut busy_cancel: Option<Arc<AtomicBool>> = None;
@@ -645,7 +646,7 @@ fn run(
             ready_check = Instant::now();
             if ready
                 .as_ref()
-                .is_some_and(|r| r.take_error().is_some() || !r.matches_device(&config))
+                .is_some_and(|r| r.error().is_some() || !r.matches_device(&config))
             {
                 ready = None;
             }
@@ -684,15 +685,28 @@ fn run(
                 .or_else(|| monitor.as_ref().map(|(capture, _)| capture))
             {
                 let _ = events.try_send(Event::Level(capture.current_level()));
-                if let Some(error) = capture.take_error() {
-                    recorder = None;
-                    release_tail = None;
-                    stream = None;
-                    monitor = None;
-                    stop_effects(&mut effects, &mut restoring);
-                    report_error(&events, error);
-                    if config.sounds {
-                        crate::cues::play(crate::cues::Cue::Error);
+                if (recorder.is_none() || !cut_short)
+                    && let Some(error) = capture.error()
+                {
+                    eprintln!("typeaside: microphone stopped: {error}");
+                    if recorder.is_some() && capture.sample_count() > 0 {
+                        // End the recording here and transcribe what the microphone did capture.
+                        let samples = capture.sample_count();
+                        release_tail
+                            .get_or_insert_with(|| ReleaseTail::new(Instant::now(), samples))
+                            .deadline = Instant::now();
+                        cut_short = true;
+                        stop_effects(&mut effects, &mut restoring);
+                    } else {
+                        recorder = None;
+                        release_tail = None;
+                        stream = None;
+                        monitor = None;
+                        stop_effects(&mut effects, &mut restoring);
+                        report_error(&events, error);
+                        if config.sounds {
+                            crate::cues::play(crate::cues::Cue::Error);
+                        }
                     }
                 }
             }
@@ -1056,6 +1070,11 @@ fn run(
                                 }
                             },
                         );
+                        if std::mem::take(&mut cut_short) {
+                            let _ = events.try_send(Event::Notice(
+                                "Microphone stopped. Some speech is missing.".into(),
+                            ));
+                        }
                         if let Some(command) = &config.on_dictation
                             && let Err(error) = spawn_dictation_hook(command, &dictation)
                         {
@@ -1100,7 +1119,7 @@ fn run(
                 };
                 let capture = ready
                     .take()
-                    .filter(|capture| capture.take_error().is_none())
+                    .filter(|capture| capture.error().is_none())
                     .and_then(|capture| {
                         capture
                             .begin(stream.as_ref().map(|stream| stream.audio()))
@@ -1136,6 +1155,7 @@ fn run(
                 match capture {
                     Ok(capture) => {
                         recorder = Some(capture);
+                        cut_short = false;
                         let app = focused_app();
                         let selection = if start_mode != Mode::Dictate {
                             crate::text_injector::primary_selection()

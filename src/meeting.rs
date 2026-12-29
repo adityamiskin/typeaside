@@ -161,7 +161,7 @@ enum Capture {
 impl Capture {
     fn discard(&mut self) -> Result<usize> {
         match self {
-            Self::Device(recorder) => match recorder.take_error() {
+            Self::Device(recorder) => match recorder.error() {
                 Some(error) => anyhow::bail!(error),
                 None => Ok(recorder.discard()),
             },
@@ -172,7 +172,7 @@ impl Capture {
 
     fn drain(&mut self) -> Result<Vec<f32>> {
         match self {
-            Self::Device(recorder) => match recorder.take_error() {
+            Self::Device(recorder) => match recorder.error() {
                 Some(error) => anyhow::bail!(error),
                 None => Ok(recorder.drain()),
             },
@@ -339,6 +339,10 @@ fn capture(
         }
         Err(error) => {
             eprintln!("typeaside: meeting lost {}: {error:#}", track.speaker);
+            let _ = events.try_send(Event::Notice(match track.speaker {
+                "You" => "Meeting: your microphone stopped".into(),
+                _ => "Meeting: computer audio stopped".to_owned(),
+            }));
             send(track.take(track.pending.len()));
             false
         }

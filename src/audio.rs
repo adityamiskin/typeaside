@@ -5,11 +5,13 @@ use anyhow::{Context, Result, anyhow, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
 use serde::Serialize;
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
+use std::time::{Duration, Instant};
 
 pub struct AudioRecorder {
     stream: Option<Stream>,
@@ -17,6 +19,10 @@ pub struct AudioRecorder {
     level: Arc<AtomicU32>,
     paused: Arc<AtomicBool>,
     error: Arc<Mutex<Option<String>>>,
+    heard: Arc<Mutex<Option<Instant>>>,
+    checked: Cell<Instant>,
+    /// Computer audio pauses whenever nothing plays; a microphone never does.
+    steady: bool,
     sample_rate: u32,
     realtime: Arc<Mutex<Option<Realtime>>>,
     ready: Arc<Mutex<Option<Ready>>>,
@@ -126,7 +132,11 @@ impl AudioRecorder {
         let device = cpal::default_host()
             .default_output_device()
             .context("no output device available")?;
-        Self::open_device(&device, device.default_output_config()?, true, None)
+        let recorder = Self::open_device(&device, device.default_output_config()?, true, None)?;
+        Ok(Self {
+            steady: false,
+            ..recorder
+        })
     }
 
     fn devices(config: &AppConfig) -> Result<(cpal::Device, Option<cpal::Device>)> {
@@ -169,6 +179,7 @@ impl AudioRecorder {
         let level = Arc::new(AtomicU32::new(0));
         let paused = Arc::new(AtomicBool::new(false));
         let error = Arc::new(Mutex::new(None));
+        let heard = Arc::new(Mutex::new(None));
         macro_rules! capture_format {
             ($sample:ty) => {
                 capture::<$sample>(
@@ -178,6 +189,7 @@ impl AudioRecorder {
                     level.clone(),
                     paused.clone(),
                     error.clone(),
+                    heard.clone(),
                     retain,
                     realtime.clone(),
                     ready.clone(),
@@ -206,6 +218,9 @@ impl AudioRecorder {
             level,
             paused,
             error,
+            heard,
+            checked: Cell::new(Instant::now()),
+            steady: true,
             sample_rate: stream_config.sample_rate,
             realtime,
             ready,
@@ -273,8 +288,18 @@ impl AudioRecorder {
             .unwrap_or(0)
     }
 
-    pub(crate) fn take_error(&self) -> Option<String> {
-        self.error.lock().ok()?.take()
+    /// Set once the microphone is gone; a new recorder is needed to capture again.
+    pub(crate) fn error(&self) -> Option<String> {
+        let error = self.error.lock().ok()?.clone();
+        // After sleep or a freeze, the microphone needs a moment to catch up.
+        let frozen = self.checked.replace(Instant::now()).elapsed() > Duration::from_millis(2500);
+        // Some drivers go quiet instead of reporting that the microphone was unplugged.
+        let silent = || {
+            let heard = (*self.heard.lock().ok()?)?;
+            (self.steady && !frozen && heard.elapsed() > Duration::from_secs(3))
+                .then(|| "The microphone stopped sending audio".to_owned())
+        };
+        error.or_else(silent)
     }
 
     /// Takes the 16 kHz audio captured so far, so recordings can outlast the dictation limit.
@@ -331,14 +356,13 @@ impl AudioRecorder {
     }
 
     pub fn stop(mut self, keep_ready: bool) -> Result<(Vec<f32>, Option<Self>)> {
-        let keep_ready = keep_ready && self.ready.lock().is_ok_and(|state| state.is_some());
+        let keep_ready = keep_ready
+            && self.error().is_none()
+            && self.ready.lock().is_ok_and(|state| state.is_some());
         if !keep_ready {
             self.stream = None;
         }
         self.paused.store(false, Ordering::Relaxed);
-        if let Some(error) = self.take_error() {
-            bail!("audio capture failed: {error}");
-        }
         let audio = {
             let mut data = self
                 .buffer
@@ -397,6 +421,7 @@ fn capture<T: SizedSample + Sample>(
     level: Arc<AtomicU32>,
     paused: Arc<AtomicBool>,
     error: Arc<Mutex<Option<String>>>,
+    heard: Arc<Mutex<Option<Instant>>>,
     retain: bool,
     realtime: Arc<Mutex<Option<Realtime>>>,
     ready: Arc<Mutex<Option<Ready>>>,
@@ -411,6 +436,9 @@ where
     Ok(device.build_input_stream(
         config,
         move |samples: &[T], _| {
+            if let Ok(mut heard) = heard.lock() {
+                *heard = Some(Instant::now());
+            }
             if let Ok(mut buffer) = buffer.lock() {
                 if paused.load(Ordering::Relaxed) {
                     power = 0.;
@@ -463,6 +491,11 @@ where
             }
         },
         move |err| {
+            // A busy computer can drop some audio; the stream recovers and keeps going.
+            if matches!(err, cpal::StreamError::BufferUnderrun) {
+                eprintln!("typeaside: the microphone skipped some audio");
+                return;
+            }
             if let Ok(mut error) = error.lock() {
                 *error = Some(err.to_string());
             }
