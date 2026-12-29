@@ -113,7 +113,7 @@ impl MainWindow {
     }
     pub fn save_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.note_composer.read(cx).value().trim().to_owned();
-        if text.is_empty() || text.chars().count() > 20_000 {
+        if text.is_empty() {
             return;
         }
         match typeaside::notes::new_note(text) {
@@ -135,6 +135,10 @@ impl MainWindow {
     }
     fn edit_note(&mut self, note: Note, window: &mut Window, cx: &mut Context<Self>) {
         self.save_note(cx);
+        if self.note_editor.is_some() {
+            // The open note couldn't be saved, so keep it on screen.
+            return;
+        }
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .default_value(note.text.clone())
@@ -157,10 +161,6 @@ impl MainWindow {
         let text = editor.input.read(cx).value().trim().to_owned();
         if text == editor.note.text {
             cx.notify();
-            return;
-        }
-        if text.chars().count() > 20_000 {
-            self.note_editor = Some(editor);
             return;
         }
         let mut note = editor.note.clone();
