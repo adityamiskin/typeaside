@@ -185,15 +185,16 @@ pub fn run(is_demo: bool, hidden: bool, started: std::time::Instant) -> anyhow::
                         Err(error) => (None, Some(format!("Cannot load Wispr account: {error}"))),
                     }
                 };
+                let (notes, notes_notice) = if is_demo {
+                    (demo::notes(), None)
+                } else {
+                    typeaside::notes::Store::load(&load_paths)?
+                };
                 Ok::<_, anyhow::Error>(Startup {
                     config,
                     history,
-                    notes: if is_demo {
-                        demo::notes()
-                    } else {
-                        typeaside::notes::Store::load(&load_paths)?
-                    },
-                    notice: config_notice.or(wispr_notice),
+                    notes,
+                    notice: config_notice.or(notes_notice).or(wispr_notice),
                     wispr_account,
                 })
             });

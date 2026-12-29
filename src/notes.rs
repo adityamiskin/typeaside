@@ -109,12 +109,22 @@ pub struct Store {
     pub notes: Vec<Note>,
 }
 impl Store {
-    pub fn load(paths: &AppPaths) -> Result<Self> {
+    /// Damaged notes are set aside with a notice, so the app still starts.
+    pub fn load(paths: &AppPaths) -> Result<(Self, Option<String>)> {
         let path = paths.data_dir.join("notes.json");
         if !path.exists() {
-            return Ok(Self::default());
+            return Ok((Self::default(), None));
         }
-        serde_json::from_slice(&std::fs::read(path)?).context("Could not read notes")
+        match serde_json::from_slice(&std::fs::read(&path)?) {
+            Ok(store) => Ok((store, None)),
+            Err(error) => {
+                std::fs::rename(&path, path.with_extension("json.bad"))
+                    .context("cannot preserve damaged notes")?;
+                eprintln!("typeaside: cannot read notes: {error}");
+                let notice = "Couldn't read your notes. They were kept as notes.json.bad.";
+                Ok((Self::default(), Some(notice.into())))
+            }
+        }
     }
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
         std::fs::create_dir_all(&paths.data_dir)?;

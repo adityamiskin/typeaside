@@ -480,11 +480,20 @@ impl AppConfig {
                     let backup = paths.config_file.with_extension("json.bad");
                     std::fs::rename(&paths.config_file, &backup)
                         .context("cannot preserve corrupt config")?;
-                    let notice = format!(
-                        "Invalid config saved as config.json.bad. Started with defaults: {error}"
-                    );
-                    eprintln!("typeaside: {notice}");
-                    Ok((Self::default(), Some(notice)))
+                    let (config, reset) = Self::salvage(&bytes);
+                    config.save(paths)?;
+                    let notice = if reset.is_empty() {
+                        format!(
+                            "Invalid config saved as config.json.bad. Started with defaults: {error}"
+                        )
+                    } else {
+                        format!(
+                            "Some settings were reset: {}. The old ones are in config.json.bad.",
+                            reset.join(", ")
+                        )
+                    };
+                    eprintln!("typeaside: {notice} ({error})");
+                    Ok((config, Some(notice)))
                 }
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -494,6 +503,21 @@ impl AppConfig {
             }
             Err(error) => Err(error).context("failed to read config"),
         }
+    }
+
+    /// Keeps every setting that still reads, so one bad value doesn't reset the rest.
+    /// Returns the names of the settings that were reset.
+    fn salvage(bytes: &[u8]) -> (Self, Vec<String>) {
+        use serde_json::{Map, Value};
+        let Ok(settings) = serde_json::from_slice::<Map<String, Value>>(bytes) else {
+            return (Self::default(), Vec::new());
+        };
+        let (good, bad): (Map<_, _>, Map<_, _>) = settings.into_iter().partition(|(key, value)| {
+            let alone = Map::from_iter([(key.clone(), value.clone())]);
+            serde_json::from_value::<Self>(Value::Object(alone)).is_ok()
+        });
+        let config = serde_json::from_value(Value::Object(good)).unwrap_or_default();
+        (config, bad.into_iter().map(|(key, _)| key).collect())
     }
 
     pub fn save(&self, paths: &AppPaths) -> Result<()> {
@@ -511,6 +535,20 @@ impl AppConfig {
 mod tests {
     use super::AppConfig;
     use crate::local::ModelId;
+
+    #[test]
+    fn one_bad_setting_does_not_reset_the_rest() {
+        let (config, reset) = AppConfig::salvage(
+            br#"{"hotkey":"F9","transcription":"hosted","dictionary":["TypeAside"]}"#,
+        );
+        assert_eq!(config.hotkey, "F9");
+        assert_eq!(config.dictionary, ["TypeAside"]);
+        assert_eq!(reset, ["transcription"]);
+        assert_eq!(
+            AppConfig::salvage(b"{\"hotkey\": "),
+            (AppConfig::default(), Vec::new())
+        );
+    }
 
     #[test]
     fn local_model_choice_survives_a_restart() {
