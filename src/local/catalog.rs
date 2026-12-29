@@ -105,6 +105,12 @@ impl FromStr for ModelId {
         if key == "cohere" {
             return Ok(Self::Cohere2);
         }
+        // How 0.8.0 to 0.8.3 saved the Cohere Transcribe 2 models.
+        let key = match key {
+            "cohere2" => "cohere-2",
+            "cohere2-nano" => "cohere-2-nano",
+            key => key,
+        };
         Self::ALL
             .into_iter()
             .find(|id| id.key() == key)

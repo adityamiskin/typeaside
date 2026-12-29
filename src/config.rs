@@ -523,5 +523,13 @@ mod tests {
             let loaded: AppConfig = serde_json::from_slice(&saved).unwrap();
             assert_eq!(loaded.local_model, local_model);
         }
+        for (saved, local_model) in [
+            ("cohere2", ModelId::Cohere2),
+            ("cohere2-nano", ModelId::Cohere2Nano),
+        ] {
+            let loaded: AppConfig =
+                serde_json::from_value(serde_json::json!({ "local_model": saved })).unwrap();
+            assert_eq!(loaded.local_model, local_model);
+        }
     }
 }
