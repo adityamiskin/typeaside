@@ -17,6 +17,8 @@ pub const LISTEN_WIDTH: f32 = 100.;
 pub const COMMAND_WIDTH: f32 = 124.;
 pub const WORK_WIDTH: f32 = 76.;
 pub const SHADOW_SPACE: f32 = 24.;
+/// Room the recording pill keeps on its right for the cancel button.
+pub const CANCEL_WIDTH: f32 = 26.;
 pub const BARS: usize = 13;
 pub const BAR_CENTER: f32 = 6.;
 pub const BAR_ENVELOPE: f32 = 5.;

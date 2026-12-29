@@ -6,6 +6,10 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, canvas, div,
     fill, font, point, prelude::*, px, size,
 };
+use gpui_kit::component::{
+    Icon, Sizable,
+    button::{Button, ButtonCustomVariant, ButtonVariants},
+};
 use std::time::{Duration, Instant};
 use typeaside::engine::{Command, Mode, Phase};
 
@@ -33,12 +37,15 @@ pub struct Overlay {
     rise: Spring,
     scale: Spring,
     dot: Spring,
+    cancel: Spring,
     bars: [Spring; BARS],
     positions: [Spring; BARS],
     levels: [f32; RIPPLE],
     floor: Option<f32>,
     quiet: bool,
-    clickable: Option<(bool, f32, f32)>,
+    /// The last input region sent: offset from the pill's center and width.
+    #[cfg(target_os = "linux")]
+    hit: Option<Option<(f32, f32)>>,
 }
 
 impl Overlay {
@@ -56,12 +63,14 @@ impl Overlay {
             rise: Spring::new(8.),
             scale: Spring::new(0.9),
             dot: Spring::new(0.),
+            cancel: Spring::new(0.),
             bars: [Spring::new(0.); BARS],
             positions: std::array::from_fn(|i| Spring::new((i as f32 - BAR_CENTER) * 5.)),
             levels: [0.; RIPPLE],
             floor: None,
             quiet: true,
-            clickable: None,
+            #[cfg(target_os = "linux")]
+            hit: None,
         }
     }
 
@@ -229,7 +238,8 @@ impl Overlay {
         self.phase = phase;
         self.phase_at = Instant::now();
         if self.phase == Visual::Paused {
-            self.width = Spring::new(96.);
+            self.width = Spring::new(96. + CANCEL_WIDTH);
+            self.cancel = Spring::new(1.);
             self.rise = Spring::new(0.);
             self.scale = Spring::new(1.);
             self.bars = [Spring::new(0.); BARS];
@@ -307,11 +317,12 @@ impl Overlay {
         match self.phase {
             Visual::Listening => {
                 self.width.target = if entered > OPEN_DELAY {
-                    if matches!(self.mode, Mode::Command | Mode::Translate) {
-                        COMMAND_WIDTH
-                    } else {
-                        LISTEN_WIDTH
-                    }
+                    CANCEL_WIDTH
+                        + if matches!(self.mode, Mode::Command | Mode::Translate) {
+                            COMMAND_WIDTH
+                        } else {
+                            LISTEN_WIDTH
+                        }
                 } else {
                     PILL_HEIGHT
                 }
@@ -321,7 +332,13 @@ impl Overlay {
             Visual::Paused | Visual::Cancel | Visual::Exit => {}
             Visual::Error(_) | Visual::Notice(..) => {}
         }
+        self.cancel.target = if self.phase == Visual::Listening && entered > OPEN_DELAY {
+            1.
+        } else {
+            0.
+        };
         let mut moving = self.width.step(dt, PILL_STIFFNESS, PILL_DAMPING);
+        moving |= self.cancel.step(dt, PILL_STIFFNESS, PILL_DAMPING);
         moving |= self.rise.step(dt, PILL_STIFFNESS, PILL_DAMPING);
         moving |= self.scale.step(dt, PILL_STIFFNESS, PILL_DAMPING);
         moving |= self.dot.step(dt, PILL_STIFFNESS, PILL_DAMPING);
@@ -420,21 +437,35 @@ impl Render for Overlay {
             0.
         };
         let clickable = matches!(&self.phase, Visual::Notice(_, _, words) if !words.is_empty());
+        let cancelable = matches!(self.phase, Visual::Listening | Visual::Paused);
         // Each region change commits the surface, so only send it when actions appear or go.
         #[cfg(target_os = "linux")]
-        if self.clickable != Some((clickable, self.width.target, card_height)) {
-            self.clickable = Some((clickable, self.width.target, card_height));
+        {
             let target = self.width.target;
-            let region = Bounds::new(
-                point(
-                    px((SURFACE_WIDTH - target) / 2.),
-                    px(SURFACE_HEIGHT - SHADOW_SPACE - card_height),
-                ),
-                size(px(target), px(card_height)),
-            );
-            let regions = [region];
-            window.set_input_region(Some(if clickable { &regions[..] } else { &[] }));
+            let hit = if clickable {
+                Some((-target / 2., target))
+            } else if cancelable {
+                // The rest of the pill lets clicks through to the app below.
+                Some((target / 2. - CANCEL_WIDTH - 4., CANCEL_WIDTH + 4.))
+            } else {
+                None
+            };
+            if self.hit != Some(hit) {
+                self.hit = Some(hit);
+                let region = hit.map(|(left, width)| {
+                    Bounds::new(
+                        point(
+                            px(SURFACE_WIDTH / 2. + left),
+                            px(SURFACE_HEIGHT - SHADOW_SPACE - card_height),
+                        ),
+                        size(px(width), px(card_height)),
+                    )
+                });
+                window.set_input_region(Some(region.as_slice()));
+            }
         }
+        let cancel = self.cancel.value.clamp(0., 1.);
+        let cancel_width = CANCEL_WIDTH * cancel * scale;
         let mut pill = div()
             .absolute()
             .left(px((SURFACE_WIDTH - width) / 2. + shake))
@@ -456,6 +487,7 @@ impl Render for Overlay {
             .flex()
             .items_center()
             .justify_center()
+            .pr(px(cancel_width))
             .overflow_hidden();
         if self.phase == Visual::Paused {
             pill = pill.child(div().text_color(p.fg).text_size(px(13.)).child("Ⅱ Paused"));
@@ -514,7 +546,7 @@ impl Render for Overlay {
                 pill = pill.child(
                     div()
                         .absolute()
-                        .left(px(width / 2. - 40.5))
+                        .left(px((width - cancel_width) / 2. - 40.5))
                         .w(px(12.))
                         .text_size(px(12.))
                         .line_height(px(12.))
@@ -606,6 +638,30 @@ impl Render for Overlay {
                     },
                 )
                 .size_full(),
+            );
+        }
+        if cancelable {
+            pill = pill.child(
+                Button::new("cancel-dictation")
+                    .custom(
+                        ButtonCustomVariant::new(cx)
+                            .foreground(p.muted)
+                            .hover(p.border)
+                            .active(p.border),
+                    )
+                    .with_size(px(24.))
+                    .size(px(24.))
+                    .p_0()
+                    .rounded_full()
+                    .absolute()
+                    .right(px(5.))
+                    .top(px((height - 24.) / 2. - 1.))
+                    .opacity(cancel)
+                    .accessibility_label("Cancel dictation")
+                    .child(Icon::default().path("icons/x.svg").size(px(13.)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.read(cx).command(Command::Cancel);
+                    })),
             );
         }
         div()
