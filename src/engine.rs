@@ -228,12 +228,18 @@ static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 
 pub fn load_history(paths: &AppPaths) -> Vec<Dictation> {
     let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read_history(paths)
+    read_history(paths).unwrap_or_else(|error| {
+        eprintln!("typeaside: cannot read history: {error:#}");
+        Vec::new()
+    })
 }
 
-fn read_history(paths: &AppPaths) -> Vec<Dictation> {
-    let Ok(file) = std::fs::File::open(&paths.history_file) else {
-        return Vec::new();
+/// Fails instead of returning part of the file, because callers write the result back.
+fn read_history(paths: &AppPaths) -> Result<Vec<Dictation>> {
+    let file = match std::fs::File::open(&paths.history_file) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).context("cannot open history"),
     };
     let mut history = Vec::new();
     let mut changed = false;
@@ -241,13 +247,8 @@ fn read_history(paths: &AppPaths) -> Vec<Dictation> {
     let mut line = Vec::new();
     loop {
         line.clear();
-        match reader.read_until(b'\n', &mut line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(error) => {
-                eprintln!("typeaside: cannot read history: {error:#}");
-                return history;
-            }
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            break;
         }
         match serde_json::from_slice::<Dictation>(&line) {
             Ok(mut entry) => {
@@ -264,7 +265,7 @@ fn read_history(paths: &AppPaths) -> Vec<Dictation> {
     if changed && let Err(error) = write_history(paths, &history) {
         eprintln!("typeaside: cannot bound history: {error:#}");
     }
-    history
+    Ok(history)
 }
 
 fn truncate_text(text: &mut String, bytes: usize) -> bool {
@@ -345,7 +346,7 @@ pub fn save_history(paths: &AppPaths, history: &[Dictation]) -> Result<()> {
 
 pub fn delete_history(paths: &AppPaths, at: Option<SystemTime>) -> Result<()> {
     let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut history = read_history(paths);
+    let mut history = read_history(paths)?;
     history.retain(|entry| at.is_some_and(|at| entry.at != at));
     write_history(paths, &history)
 }
@@ -450,7 +451,7 @@ fn failed_evictions(sizes: &[u64], max_count: usize, max_bytes: u64) -> usize {
 
 fn append_history(paths: &AppPaths, dictation: &Dictation) -> Result<()> {
     let _guard = HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut history = read_history(paths);
+    let mut history = read_history(paths)?;
     history.push(dictation.clone());
     prune_history(&mut history, HistoryRetention::Forever, SystemTime::now());
     write_history(paths, &history)
