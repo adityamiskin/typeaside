@@ -673,7 +673,7 @@ fn run(
         }
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         crate::hotkeys::set_cancelable(
-            recorder.is_some() || reply_visible || (cfg!(target_os = "windows") && busy.is_some()),
+            reply_visible || (capture_open && recorder.is_some()),
             recorder.is_some(),
         );
         restoring.retain(|thread: &thread::JoinHandle<()>| !thread.is_finished());
@@ -812,11 +812,17 @@ fn run(
                     continue;
                 }
                 HotkeyEvent::Cancel(true) => {
+                    // Escape also reaches the focused app, where it leaves full screen or closes a
+                    // menu, so it never discards a dictation there. The pill has a button for that.
                     if capture_open {
                         capture_open = false;
                         let _ = events.try_send(Event::CloseCapture);
+                        Command::Cancel
+                    } else if reply_visible {
+                        Command::DismissReply
+                    } else {
+                        continue;
                     }
-                    Command::Cancel
                 }
                 HotkeyEvent::Pause(true) => {
                     if let Some(capture) = &recorder
