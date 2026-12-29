@@ -7,20 +7,20 @@ Open **Settings** in the desktop app. Changes are saved as you make them.
 
 ## Appearance
 
-**Theme** offers **System**, **Light**, and **Dark**. System follows your desktop theme. This setting affects the desktop app.
+**General → Appearance** offers **System**, **Light**, and **Dark**. System follows your desktop theme. This setting affects the desktop app.
 
 ## Recording
 
-- **Shortcuts:** change Dictate, Translate, and Ask anything. `ESCAPE` always cancels. Dictate supports Hold or Toggle.
-- **Microphone → Input:** choose a device or System default. Use **Test** to check input.
-- **Sound cues:** enable or disable recording sounds.
-- **Lower media volume:** duck media while recording on Linux. It has no effect on macOS or Windows.
-- **Press Enter after paste:** optionally send Enter after inserting text. It is off by default.
+- **Shortcuts:** change the keys for each action. `ESCAPE` always cancels. Dictate supports Hold or Toggle.
+- **Audio → Microphones:** list microphones in order. The first one available is used. Use **Test** to check input.
+- **Audio → Sound cues:** enable or disable recording sounds.
+- **Audio → Media while dictating:** pause media or lower its volume while recording on Linux. It has no effect on macOS or Windows yet.
+- **Dictation → Press Enter after paste:** optionally send Enter after inserting text. It is off by default.
 
 ## Launch at login
 
-Enable **Behavior → Launch at login** to start TypeAside when you log in. TypeAside uses XDG autostart on Linux, a LaunchAgent on macOS, and the current-user Run registry key on Windows. It is off by default.
+**General → Launch at login** starts TypeAside hidden when you log in. TypeAside uses a systemd user service on Linux, a LaunchAgent on macOS, and the current-user Run registry key on Windows. It is on by default.
 
 ## Configuration
 
-**About → Open config folder** opens the configuration directory. API keys are kept in the operating system's credential store separately from the configuration file.
+**General → Open config folder** opens the configuration directory. API keys are kept in the operating system's credential store separately from the configuration file.

@@ -25,7 +25,7 @@ TypeAside reads global hotkeys through evdev and injects paste shortcuts through
   Keyboard device access lets a program observe key presses. Grant it only to software you trust.
 </Callout>
 
-TypeAside needs `wl-copy` and `wl-paste` from `wl-clipboard`, plus `timeout` for reading a selection. It uses Wayland clipboard and primary selection protocols. Its Linux overlay uses layer shell. Clipboard and overlay support depend on your compositor. Foreground-app detection on Linux currently uses `niri msg`; other compositors fall back to the Other cleanup category. See [Common issues](/docs/troubleshooting/common-issues).
+TypeAside needs `wl-copy` and `wl-paste` from `wl-clipboard`, plus `timeout` for reading a selection. It uses Wayland clipboard and primary selection protocols. Its Linux overlay uses layer shell. Clipboard and overlay support depend on your compositor. TypeAside recognizes the foreground app through Hyprland, niri or the desktop's accessibility service; if none of them answers, it uses the Other cleanup category. See [Common issues](/docs/troubleshooting/common-issues).
 
 ## Windows
 

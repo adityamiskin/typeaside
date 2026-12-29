@@ -21,14 +21,14 @@ Copy your latest dictation from **Home** to paste it by hand.
 
 ## Text lands in the wrong app or clipboard
 
-TypeAside pastes into the app focused when the result is ready. Switching windows during processing can change the destination. Keep the target focused and avoid copying other content until insertion finishes.
+TypeAside pastes into the app you were in when you started recording. If you have switched to another app by the time the text is ready, it copies the text instead so you can paste it yourself. Switching between windows of the same app can still change where the text lands.
 
 On Linux, voice editing reads the Wayland primary selection, which can differ from the regular clipboard. Check that your target app exposes the selection there. Foreground-app detection and clipboard support vary by compositor.
 
 ## Microphone is not detected
 
 1. Check that your operating system can see the microphone and that it is not muted.
-2. Open **Settings → Microphone → Input** and choose the device or **System default**.
+2. Open **Settings → Audio → Microphones** and put the device you want first.
 3. Use **Test** and speak to check the input.
 4. On macOS, check Microphone permission and restart TypeAside after granting it.
 
