@@ -96,3 +96,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 opt-level = "s"
+
+# Compressing a dictation for upload happens after release, so the user waits for it.
+[profile.release.package.flacenc]
+opt-level = 3
