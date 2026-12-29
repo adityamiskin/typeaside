@@ -66,13 +66,29 @@ pub(crate) fn remove_fillers(text: &str, language: Option<&str>) -> String {
         .is_some_and(|language| language.eq_ignore_ascii_case("en"));
     let regex = if english {
         ENGLISH_FILLERS.get_or_init(|| {
-            Regex::new(r"(?i)\b(?:um|uh|er)\b[,.:;!?]*").expect("constant filler regex")
+            Regex::new(r"\b(?:[Uu]m|[Uu]h|[Ee]r)\b[,.:;!?]*").expect("constant filler regex")
         })
     } else {
-        FILLERS.get_or_init(|| Regex::new(r"(?i)\buh\b[,.:;!?]*").expect("constant filler regex"))
+        FILLERS.get_or_init(|| Regex::new(r"\b[Uu]h\b[,.:;!?]*").expect("constant filler regex"))
+    };
+    // "uh-huh" and "uh-oh" are words, not fillers.
+    let hyphenated = |range: std::ops::Range<usize>| {
+        let joins = |hyphen: Option<char>, next: Option<char>| {
+            hyphen == Some('-') && next.is_some_and(char::is_alphanumeric)
+        };
+        let mut before = text[..range.start].chars().rev();
+        let mut after = text[range.end..].chars();
+        joins(before.next(), before.next()) || joins(after.next(), after.next())
     };
     regex
-        .replace_all(text, "")
+        .replace_all(text, |found: &regex::Captures| {
+            let word = found.get(0).expect("whole match");
+            if hyphenated(word.range()) {
+                word.as_str().to_owned()
+            } else {
+                String::new()
+            }
+        })
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -97,7 +113,9 @@ pub(crate) fn checked_output(raw: &str, output: Result<String>, translation: boo
     let reply = ["sure", "here", "certainly", "of course", "as an ai"]
         .iter()
         .any(|prefix| lower.starts_with(prefix) && !raw_lower.starts_with(prefix));
-    if output.is_empty() || (!translation && !(0.25..=MAX_LENGTH_RATIO).contains(&ratio)) || reply {
+    // A translation has its own length and can rightly start with "Here".
+    let unlike_raw = !translation && (reply || !(0.25..=MAX_LENGTH_RATIO).contains(&ratio));
+    if output.is_empty() || unlike_raw {
         raw.into()
     } else {
         output.into()
@@ -326,7 +344,7 @@ fn completion(
 
 #[cfg(test)]
 mod tests {
-    use super::remove_fillers;
+    use super::{checked_output, remove_fillers};
 
     #[test]
     fn fillers_follow_the_spoken_language() {
@@ -345,5 +363,22 @@ mod tests {
             assert_eq!(remove_fillers(text, language), text);
         }
         assert_eq!(remove_fillers("Uh, um er", None), "um er");
+        for text in ["Uh-huh, that works.", "Uh-oh.", "She works in the ER."] {
+            assert_eq!(remove_fillers(text, Some("en")), text);
+        }
+        assert_eq!(remove_fillers("Uh - um, yes", Some("en")), "- yes");
+    }
+
+    #[test]
+    fn only_edits_are_checked_for_chatty_replies() {
+        let output = || Ok("Here is the report.".into());
+        assert_eq!(
+            checked_output("Hier ist der Bericht.", output(), true),
+            "Here is the report."
+        );
+        assert_eq!(
+            checked_output("send the report please", output(), false),
+            "send the report please"
+        );
     }
 }

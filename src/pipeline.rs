@@ -63,7 +63,7 @@ pub struct Output {
 fn trailing_send(raw: &str) -> Option<&str> {
     static SEND: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let command = SEND
-        .get_or_init(|| regex::Regex::new(r"(?i)(?:^|[^\w])(?P<send>send)\p{P}*\s*$").unwrap())
+        .get_or_init(|| regex::Regex::new(r"(?i)(?:^|[^\w-])(?P<send>send)\p{P}*\s*$").unwrap())
         .captures(raw)?
         .name("send")?;
     Some(raw[..command.start()].trim_end())
@@ -77,14 +77,6 @@ fn dictation_text<'a>(config: &AppConfig, mode: Mode, raw: &'a str) -> (&'a str,
         (text, true)
     } else {
         (raw, false)
-    }
-}
-
-fn without_send(text: String, submit: bool) -> String {
-    if submit {
-        trailing_send(&text).map(str::to_owned).unwrap_or(text)
-    } else {
-        text
     }
 }
 
@@ -228,7 +220,7 @@ pub(crate) fn run_cancellable(
     }
     Ok(Output {
         raw,
-        text: without_send(answer.text, submit),
+        text: answer.text,
         delivery: if submit {
             Delivery::Submit
         } else {
@@ -263,11 +255,6 @@ mod tests {
             super::dictation_text(&config, super::Mode::Dictate, "hello Send."),
             ("hello Send.", false)
         );
-        assert_eq!(super::without_send("hello Send.".into(), true), "hello");
-        assert_eq!(
-            super::without_send("hello Send.".into(), false),
-            "hello Send."
-        );
     }
 
     #[test]
@@ -287,6 +274,11 @@ mod tests {
             ("hello send friend", None),
             ("", None),
             ("发送send", None),
+            ("please re-send", None),
+            (
+                "the file you asked me to send. Send.",
+                Some("the file you asked me to send."),
+            ),
         ] {
             assert_eq!(super::trailing_send(raw), expected, "{raw:?}");
         }
