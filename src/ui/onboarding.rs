@@ -273,7 +273,7 @@ impl MainWindow {
         self.onboarding.frame = Instant::now();
         self.onboarding.slide = Spring::new(0.);
         self.onboarding.slide.target = 1.;
-        self.capture = None;
+        self.stop_shortcut_recording();
         self.onboarding.pending_key = None;
         let step = self.state.read(cx).onboarding_step;
         if step == Step::Practice {
