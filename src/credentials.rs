@@ -12,11 +12,15 @@ fn cache() -> &'static Mutex<HashMap<String, String>> {
 }
 
 fn entry(host: &str) -> Result<Entry> {
-    static STORE: OnceLock<Result<(), String>> = OnceLock::new();
-    STORE
-        .get_or_init(|| keyring::use_named_store(store_name()).map_err(|error| error.to_string()))
-        .clone()
-        .map_err(|error| anyhow!("failed to open {} keyring: {error}", store_name()))?;
+    // At login the keyring can start after typeaside, so a failure is retried on the next use.
+    static OPENED: Mutex<bool> = Mutex::new(false);
+    let mut opened = OPENED.lock().unwrap_or_else(|error| error.into_inner());
+    if !*opened {
+        keyring::use_named_store(store_name())
+            .map_err(|error| anyhow!("failed to open {} keyring: {error}", store_name()))?;
+        *opened = true;
+    }
+    drop(opened);
     Entry::new("typeaside", host).with_context(|| format!("failed to open credential for {host}"))
 }
 
