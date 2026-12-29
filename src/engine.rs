@@ -1010,43 +1010,41 @@ fn run(
                                 } else if delivery == Delivery::Open {
                                     let _ = events.try_send(Event::Open(dictation.cleaned.clone()));
                                 } else {
-                                    // Without caret access, assume the caret still follows the last paste in this window.
+                                    let last = last_paste
+                                        .take()
+                                        .filter(|(app, ..)| *app == busy_context.1)
+                                        .filter(|_| !crate::hotkeys::key_since_paste());
                                     let (before, after) = match around.take() {
                                         Some((before, after)) => {
                                             // An older queued dictation may have pasted since this caret snapshot.
-                                            let before = last_paste
-                                                .as_ref()
-                                                .filter(|(app, at, _)| {
-                                                    *app == busy_context.1 && *at > busy_captured_at
-                                                })
-                                                .map(|(.., last)| *last)
+                                            let before = last
+                                                .filter(|(_, at, _)| *at > busy_captured_at)
+                                                .map(|(.., last)| last)
                                                 .or_else(|| before.chars().last());
                                             (before, after.chars().next())
                                         }
+                                        // Without caret access, assume the caret still follows the last paste.
                                         None => (
-                                            last_paste
-                                                .as_ref()
-                                                .filter(|(app, at, _)| {
-                                                    !(config.auto_submit
-                                                        || delivery == Delivery::Submit)
-                                                        && *app == busy_context.1
-                                                        && at.elapsed() < Duration::from_secs(300)
-                                                })
-                                                .map(|(.., last)| *last),
+                                            last.filter(|(_, at, _)| {
+                                                at.elapsed() < Duration::from_secs(300)
+                                            })
+                                            .map(|(.., last)| last),
                                             None,
                                         ),
                                     };
                                     let text = spaced(&dictation.cleaned, before, after);
+                                    let submit = config.auto_submit || delivery == Delivery::Submit;
+                                    crate::hotkeys::set_key_since_paste(false);
                                     let delivered = deliver(
                                         &mut injector,
                                         &mut watch,
                                         &text,
                                         dictation.app_id.as_deref(),
                                         &config,
-                                        config.auto_submit || delivery == Delivery::Submit,
+                                        submit,
                                         &events,
                                     );
-                                    last_paste = if delivered {
+                                    last_paste = if delivered && !submit {
                                         text.chars().last().map(|last| {
                                             (busy_context.1.clone(), Instant::now(), last)
                                         })

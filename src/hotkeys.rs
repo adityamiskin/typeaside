@@ -30,3 +30,12 @@ pub fn set_shortcut_recording(recording: bool) {
 pub(crate) fn shortcut_recording() -> bool {
     SHORTCUT_RECORDING.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+static KEY_SINCE_PASTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether a key that can move the caret or send the text was pressed since the last paste.
+pub(crate) fn key_since_paste() -> bool {
+    KEY_SINCE_PASTE.load(std::sync::atomic::Ordering::Relaxed)
+}
+pub(crate) fn set_key_since_paste(pressed: bool) {
+    KEY_SINCE_PASTE.store(pressed, std::sync::atomic::Ordering::Relaxed);
+}
