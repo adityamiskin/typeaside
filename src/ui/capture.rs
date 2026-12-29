@@ -75,9 +75,6 @@ impl Capture {
             self.close(window, cx);
             return;
         }
-        if text.chars().count() > 20_000 {
-            return;
-        }
         let note = match typeaside::notes::new_note(text) {
             Ok(note) => note,
             Err(error) => {

@@ -982,7 +982,10 @@ fn run(
                                         }
                                         Err(error) => report_error(&events, error),
                                     }
-                                } else if capture_open && dictation.mode == Mode::Dictate {
+                                } else if capture_open
+                                    && dictation.mode == Mode::Dictate
+                                    && retrying.is_none()
+                                {
                                     let _ = events
                                         .try_send(Event::CaptureText(dictation.cleaned.clone()));
                                 } else if let Some(at) = retrying {
