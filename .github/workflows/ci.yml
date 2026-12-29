@@ -7,6 +7,10 @@ on:
         options: [all, windows, macos, linux]
         default: all
   workflow_call:
+  # Pull requests start from the caches main saves, which go stale when dependencies change.
+  push:
+    branches: [main]
+    paths: [Cargo.lock]
 permissions:
   contents: read
 jobs:
@@ -44,6 +48,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$("$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows" -replace '\\','/')"
       - uses: Swatinem/rust-cache@v2
+        with:
+          # A set per branch overflows GitHub's 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Clippy findings rarely differ by OS, and it costs ~6 minutes on Windows.
       - if: runner.os == 'Linux'
         run: cargo clippy --locked --all-targets -- -D warnings
@@ -51,6 +58,15 @@ jobs:
       - name: Bundle macOS app
         if: runner.os == 'macOS'
         run: scripts/bundle-macos.sh target/debug/typeaside
+      # Macs are scarce, so the demo runs here instead of queueing for a second one.
+      - name: macOS demo
+        if: runner.os == 'macOS'
+        run: python3 scripts/smoke-demo.py target/release/TypeAside.app/Contents/MacOS/typeaside
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'macOS'
+        with:
+          name: demo-smoke-${{ runner.os }}
+          path: smoke-artifacts/
       - uses: actions/upload-artifact@v4
         with:
           name: typeaside-${{ runner.os }}
@@ -61,10 +77,11 @@ jobs:
           if-no-files-found: error
   smoke:
     needs: build
+    if: inputs.platform != 'macos'
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON('{"all":["ubuntu-latest","macos-latest","windows-latest"],"windows":["windows-latest"],"macos":["macos-latest"],"linux":["ubuntu-latest"]}')[inputs.platform || 'all'] }}
+        os: ${{ fromJSON('{"all":["ubuntu-latest","windows-latest"],"windows":["windows-latest"],"linux":["ubuntu-latest"]}')[inputs.platform || 'all'] }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -96,11 +113,6 @@ jobs:
             done
             python scripts/smoke-demo.py smoke-bin/debug/typeaside
           '
-      - name: macOS demo
-        if: runner.os == 'macOS'
-        run: |
-          chmod +x smoke-bin/release/TypeAside.app/Contents/MacOS/typeaside
-          python scripts/smoke-demo.py smoke-bin/release/TypeAside.app/Contents/MacOS/typeaside
       - name: Windows demo
         if: runner.os == 'Windows'
         run: python scripts/smoke-demo.py smoke-bin/debug/typeaside.exe

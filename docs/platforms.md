@@ -69,7 +69,8 @@ states.
 ## Verification
 
 `.github/workflows/ci.yml` builds, tests and runs Clippy with warnings denied on
-Ubuntu, macOS and Windows. A separate smoke matrix downloads each native build,
+Ubuntu, macOS and Windows. A separate smoke matrix downloads the Linux and Windows
+builds; macOS runs the same check in its build job, because Mac runners are scarce. It
 launches only `--demo` with `TYPEASIDE_TRACE=1`, requires `typeaside first main frame:`
 within 30 seconds, takes a screenshot where supported, and terminates the demo.
 Linux uses Weston nested in Xvfb and Mesa software Vulkan; macOS launches the
