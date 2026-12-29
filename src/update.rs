@@ -375,7 +375,8 @@ pub fn install(release: &Release, mut progress: impl FnMut(Progress)) -> Result<
                     .success(),
                 "Package installation failed"
             );
-            relaunch(&std::env::current_exe()?, None)?;
+            // The package replaced this executable, so current_exe is now a deleted file.
+            relaunch(Path::new("/usr/bin/typeaside"), None)?;
         }
         #[cfg(target_os = "macos")]
         InstallKind::Bundle(destination) => install_bundle(&installer, destination, &directory.0)?,
