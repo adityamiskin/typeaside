@@ -58,6 +58,10 @@ impl ReleaseTail {
     }
 }
 
+/// Ctrl+C with a Ctrl dictation key is a shortcut, so its recording is dropped. After a second of
+/// holding the key it is speech, and a stray key press must not throw that away.
+const SHORTCUT_SAMPLES: usize = 16_000;
+
 const READY_CHECK: Duration = Duration::from_secs(2);
 
 fn held_audio(audio: &[f32], preroll: usize, held: usize) -> &[f32] {
@@ -628,6 +632,7 @@ fn run(
         .map(|dictation| dictation.cleaned);
     let mut last_paste: Option<(Option<FocusedApp>, Instant, char)> = None;
     let mut start_mode = Mode::Dictate;
+    let mut restart = false;
     let mut held = None;
     let mut held_modes = Vec::new();
     let mut monitor: Option<(AudioRecorder, Option<Instant>)> = None;
@@ -697,7 +702,9 @@ fn run(
                 }
             }
         }
-        let message = if let Some(message) =
+        let message = if recorder.is_none() && std::mem::take(&mut restart) {
+            Message::Command(Command::Start)
+        } else if let Some(message) =
             pending.next(busy.is_some(), recorder.is_some(), !held_modes.is_empty())
         {
             message
@@ -735,7 +742,9 @@ fn run(
             Message::Shutdown => break,
             Message::Command(command) => {
                 let command = match command {
-                    Command::Toggle if recorder.is_some() => Command::Stop,
+                    Command::Toggle if recorder.is_some() && release_tail.is_none() => {
+                        Command::Stop
+                    }
                     Command::Toggle => Command::Start,
                     command => command,
                 };
@@ -805,7 +814,14 @@ fn run(
                     continue;
                 }
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
-                HotkeyEvent::Interrupt if recorder.is_some() => Command::Cancel,
+                HotkeyEvent::Interrupt
+                    if release_tail.is_none()
+                        && recorder
+                            .as_ref()
+                            .is_some_and(|capture| capture.sample_count() < SHORTCUT_SAMPLES) =>
+                {
+                    Command::Cancel
+                }
                 HotkeyEvent::Main(pressed)
                 | HotkeyEvent::Command(pressed)
                 | HotkeyEvent::Translate(pressed) => {
@@ -824,7 +840,7 @@ fn run(
                     if !pressed && held == Some(mode) {
                         held = None;
                     }
-                    if recorder.is_some() && context.0 != mode {
+                    if recorder.is_some() && release_tail.is_none() && context.0 != mode {
                         // A chord that extends the held shortcut, like Right Alt then Shift.
                         if pressed && held == Some(context.0) {
                             if mode != Mode::Dictate && context.2.is_empty() {
@@ -848,7 +864,11 @@ fn run(
                         start_mode = mode;
                         match config.mode {
                             RecordingMode::Hold => Command::Start,
-                            RecordingMode::Toggle if recorder.is_some() => Command::Stop,
+                            RecordingMode::Toggle
+                                if recorder.is_some() && release_tail.is_none() =>
+                            {
+                                Command::Stop
+                            }
                             RecordingMode::Toggle => Command::Start,
                         }
                     } else if config.mode == RecordingMode::Hold {
@@ -1083,6 +1103,10 @@ fn run(
             }
         };
         match command {
+            Command::Start if let Some(tail) = &mut release_tail => {
+                tail.deadline = Instant::now();
+                restart = true;
+            }
             Command::Start if recorder.is_none() => {
                 reply_visible = false;
                 let _ = events.try_send(Event::DismissReply);
