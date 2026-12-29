@@ -212,7 +212,7 @@ fn request(
         &system_prompt(config, app, names, translate),
         &format!("<dictated_transcript>\n{text}\n</dictated_transcript>"),
         Duration::from_secs(8),
-        false,
+        None,
     )
 }
 
@@ -226,7 +226,7 @@ pub(crate) fn translate(config: &AppConfig, text: &str) -> Result<String> {
         &system,
         &format!("<text>\n{text}\n</text>"),
         Duration::from_secs(8),
-        false,
+        None,
     )
 }
 
@@ -245,7 +245,8 @@ pub(crate) fn command(config: &AppConfig, instruction: &str, selection: &str) ->
             "<selected_text>\n{selection}\n</selected_text>\n<spoken_instruction>\n{instruction}\n</spoken_instruction>"
         ),
         Duration::from_secs(8),
-        true,
+        // A rewrite is about as long as the selection, and at most a token per character.
+        Some(512 + selection.chars().count().min(16_000) as u32),
     )?;
     let output = output.trim();
     anyhow::ensure!(!output.is_empty(), "command returned empty text");
@@ -272,7 +273,7 @@ fn completion(
     system: &str,
     text: &str,
     timeout: Duration,
-    json: bool,
+    json_tokens: Option<u32>,
 ) -> Result<String> {
     let endpoint = &config.cleanup.endpoint;
     let key = endpoint_key(&endpoint.base_url)?;
@@ -315,9 +316,9 @@ fn completion(
             .timeout(timeout)
             .json(&Request {
                 model: &endpoint.model,
-                response_format: json.then(|| serde_json::json!({"type": "json_object"})),
+                response_format: json_tokens.map(|_| serde_json::json!({"type": "json_object"})),
                 // Groq reserves the output budget against the account rate limit.
-                max_tokens: json.then_some(512),
+                max_tokens: json_tokens,
                 reasoning_effort: config.cleanup.reasoning_effort.as_deref(),
                 temperature: 0.,
                 messages: [
