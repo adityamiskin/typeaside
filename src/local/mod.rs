@@ -249,7 +249,14 @@ impl Drop for Worker {
 impl Worker {
     fn start(speech: Option<Speech>) -> Result<Self> {
         let started = std::time::Instant::now();
-        let executable = std::env::current_exe()?;
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let mut executable = std::env::current_exe()?;
+        // An upgrade can replace the program while it runs, and its path then names a missing file.
+        // This link still opens the running version.
+        #[cfg(target_os = "linux")]
+        if !executable.exists() {
+            executable = "/proc/self/exe".into();
+        }
         let mut child = Command::new(executable)
             .arg("--local-worker")
             .args(speech.iter().flat_map(|(model, language)| {
