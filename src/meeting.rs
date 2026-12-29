@@ -21,6 +21,13 @@ const RATE: usize = 16_000;
 const WINDOW: usize = RATE / 10;
 const PAUSE_WINDOWS: usize = 7;
 const LONGEST_SEGMENT: usize = RATE * 30;
+/// Rides out a short network drop or rate limit.
+const RETRIES: [Duration; 4] = [
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+];
 const LONGEST_MEETING: Duration = Duration::from_secs(3 * 60 * 60);
 
 pub struct Meeting {
@@ -40,6 +47,13 @@ impl Meeting {
         paths: &AppPaths,
         events: async_channel::Sender<Event>,
     ) -> Result<Self> {
+        // Meeting audio isn't kept, so find out now rather than after an hour of talking.
+        if let Some(error) = crate::pipeline::unavailable(config, crate::engine::Mode::Dictate) {
+            anyhow::bail!(error);
+        }
+        if config.transcription == SpeechSource::OwnKey {
+            crate::credentials::endpoint_key(&config.stt.base_url)?;
+        }
         let started = Local::now();
         let path = transcript_path(paths, started)?;
         let (control, commands) = mpsc::channel();
@@ -391,6 +405,7 @@ fn transcribe_all(
     mut transcript: Transcript,
     events: async_channel::Sender<Event>,
 ) {
+    let mut failing = false;
     for item in queue {
         let segment = match item {
             Item::Speech(segment) => segment,
@@ -403,10 +418,15 @@ fn transcribe_all(
                 continue;
             }
         };
-        let text = transcribe(config, &segment.audio).or_else(|_| {
-            thread::sleep(Duration::from_secs(2));
-            transcribe(config, &segment.audio)
-        });
+        // Once a segment has used up its retries, the rest don't wait until one works again.
+        let mut waits = if failing { [].iter() } else { RETRIES.iter() };
+        let text = loop {
+            match transcribe(config, &segment.audio) {
+                Err(_) if let Some(wait) = waits.next() => thread::sleep(*wait),
+                result => break result,
+            }
+        };
+        failing = text.is_err();
         let text = match text {
             Ok(text) if text.is_empty() => continue,
             Ok(text) => text,
