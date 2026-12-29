@@ -778,15 +778,23 @@ fn run(
                 }
                 command
             }
+            // Setting a new shortcut must not trigger the ones it is made of.
+            Message::Hotkey(_, event)
+                if crate::hotkeys::shortcut_recording()
+                    && recorder.is_none()
+                    && !matches!(
+                        event,
+                        HotkeyEvent::Main(false)
+                            | HotkeyEvent::Command(false)
+                            | HotkeyEvent::Translate(false)
+                    ) =>
+            {
+                continue;
+            }
             Message::Hotkey(source, event) if source == epoch => match event {
                 HotkeyEvent::PasteLast(true) => Command::PasteLast,
-                HotkeyEvent::Meeting(true) if !crate::hotkeys::shortcut_recording() => {
-                    Command::Meeting
-                }
+                HotkeyEvent::Meeting(true) => Command::Meeting,
                 HotkeyEvent::Note(true) => {
-                    if crate::hotkeys::shortcut_recording() {
-                        continue;
-                    }
                     if capture_open {
                         capture_open = false;
                         let _ = events.try_send(Event::CloseCapture);

@@ -144,6 +144,14 @@ impl MainWindow {
             cx.notify();
         })
         .detach();
+        // An abandoned "Press keys…" would otherwise keep shortcuts off in other apps.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if this.capture.is_some() && !window.is_window_active() {
+                this.stop_shortcut_recording();
+                cx.notify();
+            }
+        })
+        .detach();
         let weak = state.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             typeaside::hotkeys::set_shortcut_recording(false);
@@ -289,8 +297,7 @@ impl MainWindow {
         self.save_note(cx);
         self.page = page;
         self.state.update(cx, |s, _| s.initial_page = page);
-        self.capture = None;
-        typeaside::hotkeys::set_shortcut_recording(false);
+        self.stop_shortcut_recording();
         cx.notify();
     }
     pub fn start_mic(&mut self, cx: &mut Context<Self>) {

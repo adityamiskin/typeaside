@@ -787,6 +787,10 @@ impl MainWindow {
         typeaside::hotkeys::set_shortcut_recording(false);
         cx.notify();
     }
+    pub fn stop_shortcut_recording(&mut self) {
+        self.capture = None;
+        typeaside::hotkeys::set_shortcut_recording(false);
+    }
     fn shortcut(
         &self,
         target: Shortcut,
@@ -833,7 +837,7 @@ impl MainWindow {
                             .child("×")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                this.capture = None;
+                                this.stop_shortcut_recording();
                                 this.state.update(cx, |s, cx| {
                                     match target {
                                         Shortcut::PasteLast => s.config.paste_last_hotkey = None,
