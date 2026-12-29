@@ -219,6 +219,13 @@ impl HotkeyService {
                                             emit((combo.event)(false));
                                     }
                                 }
+                                // Super shortcuts go to the desktop, so they leave the caret alone.
+                                let desktop = [KeyCode::KEY_LEFTMETA, KeyCode::KEY_RIGHTMETA]
+                                    .into_iter()
+                                    .any(|key| down(&pressed, key));
+                                if value == 1 && !desktop && foreign(&combos, &pressed, code) {
+                                    super::set_key_since_paste(true);
+                                }
                                 update_combos(&mut combos, &pressed, &emit);
                             }
                         }
@@ -299,21 +306,36 @@ fn modifier(key: KeyCode) -> bool {
     )
 }
 
+fn down(pressed: &[HashSet<KeyCode>], key: KeyCode) -> bool {
+    pressed.iter().any(|keys| keys.contains(&key))
+}
+
+fn complete(combo: &Combo, pressed: &[HashSet<KeyCode>]) -> bool {
+    combo
+        .keys
+        .iter()
+        .all(|group| group.iter().any(|key| down(pressed, *key)))
+}
+
+/// Whether a pressed key is neither a modifier nor part of one of the held shortcuts.
+fn foreign(combos: &[Combo], pressed: &[HashSet<KeyCode>], key: KeyCode) -> bool {
+    !modifier(key)
+        && !combos.iter().any(|combo| {
+            complete(combo, pressed) && combo.keys.iter().any(|group| group.contains(&key))
+        })
+}
+
 fn update_combos(combos: &mut [Combo], pressed: &[HashSet<KeyCode>], emit: &impl Fn(HotkeyEvent)) {
-    let down = |key: &KeyCode| pressed.iter().any(|keys| keys.contains(key));
-    let complete = |combo: &Combo| combo.keys.iter().all(|group| group.iter().any(down));
-    let shortcut = pressed.iter().flatten().any(|key| {
-        !modifier(*key)
-            && !combos
-                .iter()
-                .any(|combo| complete(combo) && combo.keys.iter().any(|group| group.contains(key)))
-    });
+    let shortcut = pressed
+        .iter()
+        .flatten()
+        .any(|key| foreign(combos, pressed, *key));
     let mut interrupt = false;
     for combo in combos {
         if combo.tap.is_some() {
             continue;
         }
-        let active = complete(combo);
+        let active = complete(combo, pressed);
         if !active {
             combo.interrupted = false;
         } else if shortcut
@@ -430,6 +452,21 @@ mod tests {
                 .iter()
                 .any(|event| matches!(event, HotkeyEvent::Pause(true)))
         );
+    }
+
+    #[test]
+    fn typed_keys_are_told_apart_from_shortcuts() {
+        let combos = [
+            Combo::parse("RIGHTCTRL", HotkeyEvent::Main).unwrap(),
+            Combo::parse("LEFTCTRL+SPACE", HotkeyEvent::Command).unwrap(),
+        ];
+        let enter = [HashSet::from([KeyCode::KEY_ENTER])];
+        assert!(foreign(&combos, &enter, KeyCode::KEY_ENTER));
+        let space = [HashSet::from([KeyCode::KEY_SPACE])];
+        assert!(foreign(&combos, &space, KeyCode::KEY_SPACE));
+        let shortcut = [HashSet::from([KeyCode::KEY_LEFTCTRL, KeyCode::KEY_SPACE])];
+        assert!(!foreign(&combos, &shortcut, KeyCode::KEY_SPACE));
+        assert!(!foreign(&combos, &shortcut, KeyCode::KEY_LEFTCTRL));
     }
 
     #[test]

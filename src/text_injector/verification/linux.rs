@@ -1,10 +1,7 @@
 use super::{Editability, Focus};
 use atspi::{
     Role, State,
-    proxy::{
-        accessible::{AccessibleProxy, ObjectRefExt},
-        proxy_ext::ProxyExt,
-    },
+    proxy::accessible::{AccessibleProxy, ObjectRefExt},
     zbus::proxy::CacheProperties,
 };
 use std::time::Duration;
@@ -70,7 +67,7 @@ async fn focused(compositor: Option<Option<crate::text_injector::FocusedApp>>) -
             continue;
         };
         if state.contains(State::Focused) && state.contains(State::Editable) {
-            return Some(editable(&node).await);
+            return Some(editable(node).await);
         }
         if !state.contains(State::Showing) {
             continue;
@@ -111,10 +108,9 @@ async fn focused(compositor: Option<Option<crate::text_injector::FocusedApp>>) -
     None
 }
 
-async fn editable(node: &AccessibleProxy<'static>) -> Focus {
+async fn editable(node: AccessibleProxy<'static>) -> Focus {
     let mut focus = Focus {
         editability: Editability::Editable,
-        identity: format!("{}{}", node.inner().destination(), node.inner().path()),
         ..Focus::default()
     };
     if node
@@ -124,13 +120,14 @@ async fn editable(node: &AccessibleProxy<'static>) -> Focus {
     {
         return focus;
     }
-    if let Ok(proxies) = node.proxies().await
-        && let Ok(text) = proxies.text().await
-        && let Ok(length) = text.character_count().await
+    if let Some(block) = crate::learn::Block::at_caret(node).await
+        && let Ok(length) = block.text.character_count().await
         && length <= 65536
     {
-        focus.value = text.get_text(0, length).await.ok();
-        focus.caret = text.caret_offset().await.ok();
+        let node = block.node.inner();
+        focus.identity = format!("{}{}", node.destination(), node.path());
+        focus.value = block.value().await;
+        focus.caret = block.text.caret_offset().await.ok();
     }
     focus
 }

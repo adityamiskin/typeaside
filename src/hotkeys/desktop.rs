@@ -153,6 +153,25 @@ impl State {
                 chord.push(code);
             }
             self.pressed.insert(code);
+            let modifier = KEYS.iter().any(|(name, mac, windows)| {
+                code == if cfg!(target_os = "macos") {
+                    *mac
+                } else {
+                    *windows
+                } && ["SHIFT", "CTRL", "ALT", "META", "FN"]
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix))
+            });
+            let shortcut = self.combos.iter().any(|combo| {
+                combo.keys.iter().any(|group| group.contains(&code))
+                    && combo
+                        .keys
+                        .iter()
+                        .all(|group| group.iter().any(|key| self.pressed.contains(key)))
+            });
+            if !modifier && !shortcut {
+                super::set_key_since_paste(true);
+            }
         } else {
             self.pressed.remove(&code);
         }

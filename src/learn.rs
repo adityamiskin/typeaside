@@ -11,7 +11,7 @@ mod platform;
 mod platform;
 
 #[cfg(target_os = "linux")]
-pub(crate) use platform::enable;
+pub(crate) use platform::{Block, enable};
 
 pub struct Watch {
     stop: std::sync::mpsc::Sender<()>,
